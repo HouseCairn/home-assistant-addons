@@ -1,13 +1,8 @@
 # Housecairn apps for Home Assistant
 
-**Plan your home's maintenance and renovation work, room by room.**
+**Everything your home needs, room by room: what to do, when, with what, and for how much.**
 
-[Housecairn](https://github.com/HouseCairn/housecairn) keeps the list of everything your house needs, from recurring upkeep
-such as the smoke detector battery to projects such as repainting the living
-room. For each job it knows the room, the date, the supplies and the planned
-cost, and anyone in the household marks it done in one tap. It is free software
-that you host yourself, works on its own, and connects to Home Assistant if you
-use it.
+HouseCairn helps you not forget the upkeep of your home, know what it costs and plan its renovation work, room by room. See [what HouseCairn does](https://github.com/HouseCairn/housecairn#what-it-does).
 
 This repository runs Housecairn as a Home Assistant app (formerly "add-on"),
 opened from Home Assistant's sidebar: no other server to keep. For example,
