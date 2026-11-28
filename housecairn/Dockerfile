@@ -5,7 +5,7 @@
 # static files). Nothing is downloaded but that image. The base is pinned by
 # its tag, which is also `version` in config.yaml, and by the digest of its
 # multi-architecture index: Docker picks linux/amd64 or linux/arm64 from it.
-FROM ghcr.io/housecairn/housecairn:0.5.2@sha256:db7d377a4eaff737244f5cb62d2c8147a909e542662ee0dcc5d49c23e34583fe
+FROM ghcr.io/housecairn/housecairn:0.6.0@sha256:b52ba8a91444a2cc82447f0bcce2359153c071d9376c5fbe1c7b6e3d95ed8e31
 
 # The start script runs as root, only to read /data/options.json (written by
 # the Supervisor, mode 600) and to give /data to 10001:10001; it then drops
