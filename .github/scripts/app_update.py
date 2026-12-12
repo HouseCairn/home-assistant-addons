@@ -437,10 +437,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             result = check(args.release_json)
             print(json.dumps(result, indent=1))
+            # For the log; stdout stays the JSON object, which the dry run parses.
             if result["newer"] == "true":
-                print(f"Housecairn {result['latest']} is newer than the app's {result['current']}.")
+                line = f"Housecairn {result['latest']} is newer than the app's {result['current']}."
             else:
-                print(f"Already up to date: the app is on {result['current']}, the latest release is {result['latest']}.")
+                line = f"Already up to date: the app is on {result['current']}, the latest release is {result['latest']}."
+            print(line, file=sys.stderr)
             _output(result)
         elif args.command == "image-state":
             state = image_state(args.version, args.published_at, args.runs_json)

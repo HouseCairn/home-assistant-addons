@@ -527,9 +527,11 @@ class CommandLineTests(unittest.TestCase):
             path.write_text(json.dumps(release(f"v{version}")), encoding="utf-8")
             real = os.environ.pop("GITHUB_OUTPUT", None)
             self.addCleanup(lambda: real is not None and os.environ.update(GITHUB_OUTPUT=real))
-            with contextlib.redirect_stdout(io.StringIO()) as out:
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(update.main(["check", "--release-json", str(path)]), 0)
-        self.assertIn(f"Already up to date: the app is on {version}", out.getvalue())
+        self.assertIn(f"Already up to date: the app is on {version}", err.getvalue())
+        # stdout is the JSON object alone: the dry run parses it.
+        self.assertEqual(json.loads(out.getvalue())["newer"], "false")
 
 
 if __name__ == "__main__":
