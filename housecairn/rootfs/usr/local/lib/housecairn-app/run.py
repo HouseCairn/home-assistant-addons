@@ -207,10 +207,8 @@ def allowed_hosts(
         return "*"
     if port_published and not hosts:
         raise OptionError(
-            f"the port {APP_PORT} is published on the host (Network, on the Configuration tab), "
-            "so Housecairn answers only to the names of allowed_hosts (Host names), and it is "
-            "empty: add the names and addresses you use to reach Home Assistant and the port, "
-            "such as homeassistant.local or 192.0.2.10, or remove the port number."
+            f"the port {APP_PORT} is open and Host names (allowed_hosts) is empty. "
+            "Add the names you use, such as homeassistant.local, or close the port."
         )
     if port_published:
         listed = {host.lower() for host in hosts}
@@ -221,11 +219,7 @@ def allowed_hosts(
 def hosts_message(env: Mapping[str, str], port_published: bool, internal: Sequence[str] = ()) -> str:
     """What the log says at start about the host names accepted (D10)."""
     if not port_published:
-        return (
-            f"the port {APP_PORT} is not published on the host: Housecairn is reached through "
-            "ingress only and accepts every host name there. Host names (allowed_hosts) is only "
-            "used once the port is published."
-        )
+        return f"the port {APP_PORT} is closed: HouseCairn accepts every host name."
     inside = {name.lower() for name in internal}
     names = [host for host in env["ALLOWED_HOSTS"].split(",") if host.lower() not in inside]
     also = (
@@ -234,11 +228,9 @@ def hosts_message(env: Mapping[str, str], port_published: bool, internal: Sequen
         else ""
     )
     return (
-        f"the port {APP_PORT} is published on the host: through ingress and on the port, "
-        "Housecairn answers only to the names of Host names (allowed_hosts): "
-        f"{', '.join(names)}{also}. A browser that uses another name or address "
-        'gets "Bad request" (400) and this log shows "Invalid HTTP_HOST header": add that name '
-        "to Host names on the Configuration tab, then restart the app."
+        f"the port {APP_PORT} is open: HouseCairn answers only to Host names (allowed_hosts): "
+        f"{', '.join(names)}{also}. Another name gets \"Bad request\" (400) and this log shows "
+        '"Invalid HTTP_HOST header": add that name to Host names, then restart the app.'
     )
 
 
@@ -658,19 +650,18 @@ def announce_message(host: str | None, error: SupervisorError | None) -> str:
     """What the log says at start about the announcement to Home Assistant (D15)."""
     if not host:
         return (
-            "could not read the app's name on Home Assistant's internal network: Housecairn "
-            "starts without announcing itself, and the Housecairn integration asks for its "
-            "address."
+            "could not read the app's internal address: HouseCairn starts without announcing "
+            "itself. The HouseCairn integration will ask for an address."
         )
     address = f"http://{host}:{INTERNAL_PORT}"
     if error is not None:
         return (
-            f"could not announce the app to Home Assistant ({error}): Housecairn starts anyway. "
-            f"The Housecairn integration then asks for the address: give it {address}."
+            f"could not announce the app to Home Assistant ({error}): HouseCairn starts anyway. "
+            f"If the HouseCairn integration asks for an address, give it {address}."
         )
     return (
-        f"announced to Home Assistant at {address}, its address on Home Assistant's internal "
-        "network: the Housecairn integration finds it there (Settings > Devices & services)."
+        f"announced to Home Assistant at {address}: the HouseCairn integration finds it in "
+        "Settings > Devices & services."
     )
 
 
@@ -737,8 +728,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 published = published_in(info)
             except SupervisorError as exc:
                 log(
-                    f"could not ask the Supervisor whether the port is published ({exc}): "
-                    "answering as if it were."
+                    f"could not ask the Supervisor whether the port is open ({exc}): "
+                    "HouseCairn acts as if it were."
                 )
                 published = True
             internal = internal_names(info)

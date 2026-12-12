@@ -2,47 +2,33 @@ configuration:
   allowed_hosts:
     name: Host names
     description: >-
-      Only when the port 8000/tcp is open (Network): the names and addresses
-      you type to reach Home Assistant and the port, such as
-      homeassistant.local or 192.0.2.10, remote access included; Housecairn
-      then refuses any other but its internal name, which the integration
-      uses. Through ingress alone, leave it empty: every name is accepted. An
-      IPv6 address goes in brackets.
+      Only with the port open: every name you use, such as
+      homeassistant.local.
   default_language:
     name: Default language
-    description: >-
-      For browsers that ask for no language Housecairn offers. Empty: English,
-      editable in Housecairn.
+    description: For browsers that ask for no language HouseCairn offers.
   time_zone:
     name: Time zone
     description: >-
-      Such as Europe/Paris: it decides what "today" is. Empty: the time zone of
-      Home Assistant.
+      Such as Europe/Paris. Empty: the time zone of Home Assistant.
   signup_open:
     name: Open sign-up
     description: >-
-      Anyone may create an account from the sign-up page. Needs outgoing email
-      and HTTPS: leave it off in this version.
+      Anyone may create an account from the sign-up page. Needs outgoing
+      email.
   site_url:
     name: Public address
     description: >-
-      Address that reaches Housecairn without Home Assistant, such as its port,
-      http://192.0.2.10:8000, without a path. Links of invitations, calendar
-      feeds, QR labels and emails are built on it. Empty: editable in
-      Housecairn, and those links, when made through Home Assistant, do not
-      work outside it.
+      Needed for calendar feeds, QR labels and invitations. Such as
+      http://192.0.2.10:8000.
   trusted_origins:
     name: Trusted origins
     description: >-
-      Only if every form says "Session expired" (403) behind a reverse proxy in
-      front of Home Assistant: the address of Home Assistant in the browser,
-      scheme, name and port only, such as https://ha.example.com. The log
-      names it ("Origin checking failed"). No wildcard.
+      Only if every form says "Session expired" behind a reverse proxy.
   oidc_server_url:
     name: Single sign-on issuer
     description: >-
-      Address of the OpenID Connect provider (issuer), such as
-      https://id.example.com. Empty: no single sign-on from the options.
+      Address of the OpenID Connect provider, such as https://id.example.com.
   oidc_client_id:
     name: Single sign-on client ID
     description: The client identifier given by the provider.
@@ -51,15 +37,12 @@ configuration:
     description: The client secret given by the provider, if it gave one.
   oidc_provider_name:
     name: Single sign-on button name
-    description: >-
-      Name of the provider on the sign-in button, such as Company SSO. Empty:
-      Single sign-on.
+    description: Name on the sign-in button, such as Company SSO.
   bootstrap_admin_email:
     name: First administrator
     description: >-
-      With single sign-on: only this address, verified by the provider, can
-      become the first administrator.
+      With single sign-on, only this verified address can become the first
+      administrator.
 network:
   8000/tcp: >-
-    Web interface of Housecairn, in plain HTTP. Not needed with ingress; needed
-    for calendar feeds, QR labels and links of emails.
+    Plain HTTP access, needed for calendar feeds, QR labels and invitations.

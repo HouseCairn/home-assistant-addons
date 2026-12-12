@@ -254,7 +254,7 @@ def verify(version: str, digest: str) -> None:
 
 def changelog_entry(version: str, url: str) -> str:
     return (
-        f"Built from `{IMAGE}:{version}`, a release of Housecairn. Read\n"
+        f"Built from `{IMAGE}:{version}`, a release of HouseCairn. Read\n"
         f"its [release notes]({url})\n"
         "before updating, and make a backup that includes the app, as for every update.\n"
     )

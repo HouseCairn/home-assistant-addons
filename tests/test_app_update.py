@@ -202,7 +202,7 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(update.CONFIG_VERSION.findall(tree.config.read_text(encoding="utf-8")), ["0.4.0"])
         changelog = tree.changelog.read_text(encoding="utf-8")
         self.assertIn(
-            "## 0.4.0\n\nBuilt from `ghcr.io/housecairn/housecairn:0.4.0`, a release of Housecairn. Read\n"
+            "## 0.4.0\n\nBuilt from `ghcr.io/housecairn/housecairn:0.4.0`, a release of HouseCairn. Read\n"
             "its [release notes](https://github.com/HouseCairn/housecairn/releases/tag/v0.4.0)\n",
             changelog,
         )

@@ -278,7 +278,7 @@ class HostNameTests(unittest.TestCase):
 
     def test_ingress_only_log(self) -> None:
         message = run.hosts_message({"ALLOWED_HOSTS": "*"}, False)
-        self.assertIn("not published", message)
+        self.assertIn("is closed", message)
         self.assertIn("every host name", message)
 
     def test_not_asked_uses_the_option_else_every_name(self) -> None:
@@ -739,7 +739,7 @@ class MainTests(unittest.TestCase):
                 child_env = json.loads(out.stdout)[4]
                 self.assertEqual(child_env["ALLOWED_HOSTS"], "*")
                 self.assertEqual({key: child_env[key] for key in INGRESS}, INGRESS)
-                self.assertIn("is not published on the host", out.stderr)
+                self.assertIn("is closed", out.stderr)
                 self.assertEqual(self.server.requests, [("/addons/self/info", None), ("/discovery", None)])
                 self.assertEqual(
                     self.server.messages,
@@ -791,7 +791,7 @@ class MainTests(unittest.TestCase):
     def test_published_port_without_allowed_hosts_stops_before_anything_changes(self) -> None:
         out, data = self.start({"allowed_hosts": []}, network={"8000/tcp": 8000})
         self.assertEqual(out.returncode, 2)
-        self.assertIn("allowed_hosts (Host names)", out.stderr)
+        self.assertIn("Host names (allowed_hosts)", out.stderr)
         self.assertEqual(out.stdout, "")
         self.assertEqual(os.stat(data).st_uid, 0)
         self.assertEqual(self.server.messages, [])
