@@ -6,7 +6,7 @@ name: HouseCairn
 # published on ghcr.io/housecairn/housecairn: `X.Y.Z`. When only the app
 # changes on the same image, a fourth number follows it: `X.Y.Z.1`, `X.Y.Z.2`,
 # back to the plain tag with the next image (D4).
-version: "0.6.0"
+version: "0.7.0"
 slug: housecairn
 description: Plan your home's upkeep and renovation work, room by room.
 url: https://github.com/HouseCairn/home-assistant-addons/tree/main/housecairn
