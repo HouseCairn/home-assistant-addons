@@ -1,5 +1,5 @@
 name: Something does not work
-description: Tell us what went wrong with the Housecairn add-on.
+description: Tell us what went wrong with the HouseCairn app.
 labels:
   - bug
 assignees:
@@ -36,7 +36,7 @@ body:
   - type: dropdown
     id: access
     attributes:
-      label: "How you open Housecairn"
+      label: "How you open HouseCairn"
       options:
         - "Home Assistant sidebar panel"
         - "Published port (direct address)"

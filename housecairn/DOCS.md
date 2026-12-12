@@ -192,7 +192,8 @@ app holds all of it.
 2. Make a backup that includes the app.
 3. Update the app.
 
-Going back to an older version needs that backup.
+The database is migrated at start. Going back to an older version needs that
+backup.
 
 ## Limits
 

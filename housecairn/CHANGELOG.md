@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes of the Housecairn app. The version of the app is the tag of
-the Housecairn image it is built from, followed by a fourth number when only the
+All notable changes of the HouseCairn app. The version of the app is the tag of
+the HouseCairn image it is built from, followed by a fourth number when only the
 app changes on the same image.
 
 ## Unreleased

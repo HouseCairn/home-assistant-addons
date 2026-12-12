@@ -25,7 +25,7 @@ CMD ["run"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --start-interval=2s --retries=3 \
     CMD ["/usr/local/bin/python3", "-I", "/usr/local/lib/housecairn-app/run.py", "healthcheck"]
 
-LABEL org.opencontainers.image.title="Housecairn (Home Assistant app)" \
-    org.opencontainers.image.description="Housecairn, built for the Home Assistant Supervisor." \
+LABEL org.opencontainers.image.title="HouseCairn (Home Assistant app)" \
+    org.opencontainers.image.description="HouseCairn, built for the Home Assistant Supervisor." \
     org.opencontainers.image.source="https://github.com/HouseCairn/home-assistant-addons" \
     org.opencontainers.image.licenses="AGPL-3.0-only"
