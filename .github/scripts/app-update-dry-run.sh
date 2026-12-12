@@ -10,9 +10,10 @@
 #    up to date, and that its version is the image tag, or the tag and a fourth
 #    number (D4).
 # 2. A newer release, simulated: a copy of the repository moved back to
-#    Housecairn 0.3.0, then the same steps as the workflow (check, resolve the
-#    multi-architecture digest, verify its signed provenance, apply), and the
-#    diff the pull request would hold. Needs GH_TOKEN for `gh attestation verify`.
+#    Housecairn 0.3.0, then the same steps as the workflow (check, image
+#    published, resolve the multi-architecture digest, verify its signed
+#    provenance, apply), and the diff the pull request would hold. Needs GH_TOKEN
+#    for `gh attestation verify`.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,14 +51,29 @@ echo "$out"
 newer=$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["newer"])')
 latest=$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["latest"])')
 url=$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["release_url"])')
+released=$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["released"])')
+published_at=$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["published_at"])')
 if [ "$newer" != true ]; then
   echo "FAIL: $latest not seen as newer than $OLD_VERSION" >&2
+  exit 1
+fi
+state=$(GITHUB_OUTPUT='' python3 "$SIM/.github/scripts/app_update.py" image-state "$latest" --published-at "$published_at")
+echo "$state"
+if [ "$state" != "image of v$latest: ready" ]; then
+  echo "FAIL: the image of the latest release is not seen as published" >&2
   exit 1
 fi
 digest=$(python3 "$SIM/.github/scripts/app_update.py" resolve "$latest")
 echo "multi-architecture index of $latest: $digest"
 python3 "$SIM/.github/scripts/app_update.py" verify "$latest" "$digest"
-python3 "$SIM/.github/scripts/app_update.py" apply "$latest" "$digest" "$url"
+# The refusal, for real: a genuine image of the project, but built from another
+# tag, must not verify as $latest (and the workflow then opens nothing).
+if python3 "$SIM/.github/scripts/app_update.py" verify "$latest" "$OLD_DIGEST" >/dev/null 2>&1; then
+  echo "FAIL: the image of $OLD_VERSION verifies as $latest" >&2
+  exit 1
+fi
+echo "refused, as it must be: the image of $OLD_VERSION does not verify as $latest"
+python3 "$SIM/.github/scripts/app_update.py" apply "$latest" "$digest" "$url" "$released"
 echo "=== What the pull request would change"
 diff -u --label a/housecairn/Dockerfile --label b/housecairn/Dockerfile \
   "$SIM/before/Dockerfile" "$SIM/housecairn/Dockerfile" | grep -E '^[-+]' || true

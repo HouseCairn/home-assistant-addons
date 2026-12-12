@@ -1,12 +1,19 @@
 # A pull request that moves the app to the latest Housecairn release (D13).
 #
-# Every day, and on demand: compare the latest published release of
+# Every hour, and on demand: compare the latest published release of
 # HouseCairn/housecairn (public API) with the tag in housecairn/Dockerfile. When
-# it is newer, resolve the digest of its multi-architecture index on ghcr.io,
-# verify the signed build provenance of that digest (the same identity as the
-# main repository's docs/security/verify-image.md), then open, or update, the
-# one pull request of the branch app-update/housecairn, which changes the
-# Dockerfile, `version` in config.yaml and the changelog together (D4).
+# it is newer and HouseCairn's image workflow has published its image (the
+# release comes first: until then the run waits, green), resolve the digest of
+# its multi-architecture index on ghcr.io, verify the signed build provenance of
+# that digest (the same identity as the main repository's
+# docs/security/verify-image.md), then open, or update, the one pull request of
+# the branch app-update/housecairn, which changes the Dockerfile, `version` in
+# config.yaml and the dated changelog entry together (D4). A release whose pull
+# request was closed without merging is not proposed again.
+#
+# Hourly, not on the release itself: a release of HouseCairn/housecairn cannot
+# start a workflow here without a credential of this repository stored there
+# (D13).
 #
 # The pull request is opened with a token of the project's GitHub App, so that
 # its own checks run (a pull request opened with GITHUB_TOKEN starts no
@@ -17,7 +24,7 @@ name: App update
 
 on:
   schedule:
-    - cron: "23 5 * * *"
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -37,9 +44,11 @@ jobs:
     permissions:
       contents: read # check out the repository
     outputs:
-      newer: ${{ steps.check.outputs.newer }}
+      # `newer` is true only once the image of the release is published and verified.
+      newer: ${{ steps.check.outputs.newer == 'true' && steps.image.outputs.state == 'ready' }}
       latest: ${{ steps.check.outputs.latest }}
       release_url: ${{ steps.check.outputs.release_url }}
+      released: ${{ steps.check.outputs.released }}
       digest: ${{ steps.resolve.outputs.digest }}
     steps:
       - name: Check out
@@ -48,17 +57,29 @@ jobs:
           persist-credentials: false
       - name: Compare the latest release with the Dockerfile
         id: check
+        env:
+          # Any token: the release is public; this one only lifts the anonymous
+          # rate limit of the runner's address.
+          GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/app_update.py check
+      - name: Has the image of the release been published?
+        id: image
+        if: steps.check.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          PUBLISHED_AT: ${{ steps.check.outputs.published_at }}
+        run: python3 .github/scripts/app_update.py image-state "$LATEST" --published-at "$PUBLISHED_AT"
       - name: Resolve the digest of the multi-architecture image
         id: resolve
-        if: steps.check.outputs.newer == 'true'
+        if: steps.check.outputs.newer == 'true' && steps.image.outputs.state == 'ready'
         env:
           LATEST: ${{ steps.check.outputs.latest }}
         run: |
           digest=$(python3 .github/scripts/app_update.py resolve "$LATEST")
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
       - name: Verify the signed build provenance of that digest
-        if: steps.check.outputs.newer == 'true'
+        if: steps.check.outputs.newer == 'true' && steps.image.outputs.state == 'ready'
         env:
           # Any token: the attestations of a public repository are public.
           GH_TOKEN: ${{ github.token }}
@@ -70,14 +91,18 @@ jobs:
           CURRENT: ${{ steps.check.outputs.current }}
           LATEST: ${{ steps.check.outputs.latest }}
           NEWER: ${{ steps.check.outputs.newer }}
+          STATE: ${{ steps.image.outputs.state }}
           DIGEST: ${{ steps.resolve.outputs.digest }}
         run: |
-          if [ "$NEWER" = true ]; then
+          if [ "$NEWER" != true ]; then
+            line="Already up to date: the app is on Housecairn $CURRENT, the latest release ($LATEST)."
+          elif [ "$STATE" != ready ]; then
+            line="Housecairn $LATEST is out, its image is not published yet: the next run will look again."
+          else
             line="Housecairn $LATEST is out (the app is on $CURRENT):"
             line="$line ghcr.io/housecairn/housecairn:$LATEST@$DIGEST, provenance verified."
-          else
-            line="The app is on Housecairn $CURRENT, the latest release ($LATEST): nothing to do."
           fi
+          echo "$line"
           echo "$line" >>"$GITHUB_STEP_SUMMARY"
 
   pull-request:
@@ -121,11 +146,25 @@ jobs:
           LATEST: ${{ needs.check.outputs.latest }}
           DIGEST: ${{ needs.check.outputs.digest }}
           RELEASE_URL: ${{ needs.check.outputs.release_url }}
+          RELEASED: ${{ needs.check.outputs.released }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           bot="${APP_SLUG}[bot]"
           bot_id=$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)
           email="${bot_id}+${bot}@users.noreply.github.com"
+          # A pull request of this version closed without merging: the maintainer
+          # declined it; it is not opened again (a newer release will be).
+          title="feat(housecairn): HouseCairn $LATEST, pinned by digest"
+          declined=$(TITLE="$title" gh pr list --repo "$REPOSITORY" --head "$BRANCH" --state closed \
+            --limit 100 --json title,mergedAt \
+            --jq '[.[] | select(.mergedAt == null and .title == env.TITLE)] | length')
+          if [ "$declined" != 0 ]; then
+            echo "A pull request for $LATEST was closed without merging: nothing to open." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "push=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           # One branch, one pull request: when the branch exists, it is replaced
           # only for a newer version, and only if every commit on it is the App's.
           if git fetch --quiet origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
@@ -141,7 +180,7 @@ jobs:
               exit 1
             fi
           fi
-          python3 .github/scripts/app_update.py apply "$LATEST" "$DIGEST" "$RELEASE_URL"
+          python3 .github/scripts/app_update.py apply "$LATEST" "$DIGEST" "$RELEASE_URL" "$RELEASED"
           git config user.name "$bot"
           git config user.email "$email"
           git switch -C "$BRANCH"
@@ -157,6 +196,7 @@ jobs:
           LATEST: ${{ needs.check.outputs.latest }}
           DIGEST: ${{ needs.check.outputs.digest }}
           RELEASE_URL: ${{ needs.check.outputs.release_url }}
+          RELEASED: ${{ needs.check.outputs.released }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -164,16 +204,32 @@ jobs:
           git push --quiet --force "$remote" "HEAD:refs/heads/$BRANCH"
           body=$(mktemp)
           cat >"$body" <<EOF
+          ## Summary
+
           Housecairn $LATEST is out: this moves the app to it, as the app's version is the
           tag of the Housecairn image (D4).
 
           - \`housecairn/Dockerfile\`: \`ghcr.io/housecairn/housecairn:$LATEST@$DIGEST\`, the
-            multi-architecture index (linux/amd64, linux/arm64), whose signed build
-            provenance was verified: built by HouseCairn/housecairn's image workflow
-            from \`refs/tags/v$LATEST\`, on a GitHub-hosted runner ([run]($RUN_URL)).
+            multi-architecture index (linux/amd64, linux/arm64).
           - \`housecairn/config.yaml\`: \`version: "$LATEST"\`.
-          - \`housecairn/CHANGELOG.md\`: an entry that points to the
+          - \`housecairn/CHANGELOG.md\`: an entry dated $RELEASED that points to the
             [release notes]($RELEASE_URL).
+
+          ## Linked issue
+
+          None: opened by the App update workflow (docs/decisions.md, D13) for the
+          [release notes]($RELEASE_URL).
+
+          ## Verification
+
+          Done by the [run]($RUN_URL) that opened this pull request:
+
+          - HouseCairn/housecairn's image workflow finished on \`refs/tags/v$LATEST\`;
+          - the registry's digest is the SHA-256 of the index it sent, which holds
+            linux/amd64 and linux/arm64;
+          - its signed build provenance verifies (\`gh attestation verify\`, Sigstore):
+            built by \`HouseCairn/housecairn/.github/workflows/image.yml\` from
+            \`refs/tags/v$LATEST\`, on a GitHub-hosted runner.
 
           Before merging:
 
@@ -184,7 +240,23 @@ jobs:
           - [ ] Complete the changelog entry with what the release brings to the app.
           - [ ] The checks pass, the start test included.
 
-          Opened by the App update workflow.
+          ## Documentation
+
+          \`housecairn/CHANGELOG.md\`, the Changelog tab of the app.
+
+          ## Impact on other repositories
+
+          - [x] None: this follows a release of HouseCairn/housecairn.
+
+          ## AI assistance (tool and model)
+
+          None: written by the App update workflow, under human review.
+
+          ---
+
+          - [x] No CLA needed: the change is generated by the project's own workflow.
+          - [x] Every commit has a \`Signed-off-by\` line (\`git commit -s\`, the App's identity).
+          - [x] No screen changed.
           EOF
           title="feat(housecairn): HouseCairn $LATEST, pinned by digest"
           number=$(gh pr list --repo "$REPOSITORY" --head "$BRANCH" --state open \

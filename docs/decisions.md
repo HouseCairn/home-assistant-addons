@@ -482,27 +482,34 @@ Rejected:
 The app is a layer over HouseCairn's image (D2), and its version is the tag of
 that image (D4). Dependabot does not follow the image: it would change the
 Dockerfile alone, without `version` in `config.yaml` and the changelog. The
-workflow `.github/workflows/app-update.yaml` does it instead, every day and
+workflow `.github/workflows/app-update.yaml` does it instead, every hour and
 on demand:
 
 1. it compares the latest published release of HouseCairn (the public
    `releases/latest` API, which returns no draft nor pre-release) with the tag
    in the Dockerfile, as version numbers;
-2. when the release is newer, it reads the digest of the tag's
+2. when the release is newer, it waits for its image: the release is published
+   when its tag is pushed, and the tag starts HouseCairn's `image.yml`, which
+   pushes the image and its attestations some minutes later. Until the last run
+   of `image.yml` on that tag has succeeded, the run ends green and does
+   nothing; a failed run, or none six hours after the release, turns it red;
+3. once the image is published, it reads the digest of the tag's
    multi-architecture index on ghcr.io (anonymous pull), checks that it is the
    SHA-256 of the index the registry sent and that the index holds
    `linux/amd64` and `linux/arm64`;
-3. it verifies the signed build provenance of that digest with
+4. it verifies the signed build provenance of that digest with
    `gh attestation verify` (Sigstore): built by HouseCairn's `image.yml`
    workflow, from the tag `refs/tags/vX.Y.Z`, on a GitHub-hosted runner, the
    identity that HouseCairn's `docs/security/verify-image.md` documents.
    HouseCairn signs its image with GitHub's artifact attestations, not with a
    separate `cosign sign`: the provenance is the signature to check;
-4. it changes the Dockerfile (tag and digest), `version` and the changelog in
-   one commit (an entry that points to the release notes; entries under
-   "Unreleased" move under the new version), and opens the pull request of
-   the branch `app-update/housecairn`, or updates it when a newer release
-   comes out before it is merged. There is never more than one.
+5. it changes the Dockerfile (tag and digest), `version` and the changelog in
+   one commit (an entry headed with the release's publication date, that
+   points to the release notes; entries under "Unreleased" move under the new
+   version), and opens the pull request of the branch `app-update/housecairn`,
+   or updates it when a newer release comes out before it is merged. There is
+   never more than one, and a release whose pull request was closed without
+   merging is not proposed again.
 
 The pull request says what to check before merging: the release notes and
 the "Home Assistant impact" of HouseCairn's pull requests, for an option, a
@@ -522,6 +529,18 @@ workflow runs on `schedule` and `workflow_dispatch` alone, never on a
 is set up, a run that finds a release stops in red with what to do, after the
 checks.
 
+**Hourly, not on the release itself** (amended 2026-12-12; the first version
+ran once a day). A `release` event of HouseCairn/housecairn starts no workflow
+here: GitHub only delivers it to the repository of the release. The app's
+release would have to send a `repository_dispatch`, which needs a credential
+with write access to this repository stored in HouseCairn/housecairn (the App's
+private key there too, or a token): one more secret, in a repository with many
+more workflows, for a gain of minutes. An hourly run, and the wait for the image
+(step 2), keep the pull request within about an hour of the image, with no new
+secret. The calls to `api.github.com` send the run's own `GITHUB_TOKEN`, which
+reads nothing private here: anonymous, they share the rate limit of the
+runner's address, and a run was once refused (403) for it.
+
 **The schedule can stop without a word.** GitHub disables the `schedule` of a
 workflow in a public repository after 60 days without activity in it, and
 nothing tells anyone: the app would fall behind without a pull request. A pull
@@ -529,7 +548,7 @@ request is an activity, so a repository that is worked on keeps its cron; one
 that is left alone does not. Two guards, and a limit:
 
 - the dry run of every pull request (`app_update.py schedule`) reads the state
-  of `app-update.yaml` through the public API, no token and no added permission,
+  of `app-update.yaml` through the public API, with no added permission,
   and fails when it is `disabled_inactivity` or `disabled_manually`
   (`disabled_fork`, a fork's default, is no failure; an API that does not answer,
   or a workflow still to be merged, is no failure either, so that an outage

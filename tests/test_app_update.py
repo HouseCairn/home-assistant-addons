@@ -7,9 +7,12 @@ the real release, registry and attestations.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -325,6 +328,210 @@ class ScheduleStateTests(unittest.TestCase):
         update._get = refuse  # type: ignore[assignment]
         self.addCleanup(setattr, update, "_get", real)
         self.assertTrue(update.schedule_state("HouseCairn/home-assistant-addons").startswith("unknown"))
+
+
+def image_run(tag: str, status: str = "completed", conclusion: str | None = "success", **extra: object) -> dict[str, object]:
+    return {
+        "head_branch": tag,
+        "event": "push",
+        "path": ".github/workflows/image.yml",
+        "status": status,
+        "conclusion": conclusion,
+        "created_at": "2026-12-01T10:00:01Z",
+        "run_attempt": 1,
+        **extra,
+    }
+
+
+class ReleaseDateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tree = Tree()
+        self.addCleanup(self.tree.cleanup)
+
+    def check(self, data: dict[str, object]) -> dict[str, str]:
+        path = self.tree.dir / "release.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return update.check(path, self.tree.dockerfile)
+
+    def test_the_publication_date_is_read(self) -> None:
+        result = self.check(release("v0.4.0", published_at="2026-12-01T10:00:00Z"))
+        self.assertEqual((result["released"], result["published_at"]), ("2026-12-01", "2026-12-01T10:00:00Z"))
+
+    def test_no_or_odd_date_is_left_empty(self) -> None:
+        for extra in ({}, {"published_at": None}, {"published_at": "2026-12-01\nnewer=true"}):
+            with self.subTest(extra=extra):
+                result = self.check(release("v0.4.0", **extra))
+                self.assertEqual((result["released"], result["published_at"]), ("", ""))
+
+
+class ImageStateTests(unittest.TestCase):
+    """A release is published before its image: wait for it, green, then go."""
+
+    def state(self, runs: list[dict[str, object]], published_at: str = "", now: str = "2026-12-01T10:30:00Z") -> str:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.json"
+            path.write_text(json.dumps({"workflow_runs": runs}), encoding="utf-8")
+            when = update.datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=update.timezone.utc)
+            return update.image_state("0.4.0", published_at, path, now=when)
+
+    def test_a_successful_run_of_the_tag_is_ready(self) -> None:
+        self.assertEqual(self.state([image_run("v0.4.0")]), "ready")
+
+    def test_no_run_or_a_running_one_is_pending(self) -> None:
+        self.assertEqual(self.state([]), "pending")
+        for status in ("queued", "in_progress", "waiting"):
+            with self.subTest(status=status):
+                self.assertEqual(self.state([image_run("v0.4.0", status, None)]), "pending")
+
+    def test_other_tags_workflows_and_events_do_not_count(self) -> None:
+        for run in (
+            image_run("v0.3.9"),
+            image_run("main"),
+            image_run("v0.4.0", event="pull_request"),
+            image_run("v0.4.0", path=".github/workflows/ci.yml"),
+        ):
+            with self.subTest(run=run):
+                self.assertEqual(self.state([run]), "pending")
+
+    def test_a_failed_image_is_an_error(self) -> None:
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            with self.subTest(conclusion=conclusion), self.assertRaisesRegex(update.UpdateError, conclusion):
+                self.state([image_run("v0.4.0", conclusion=conclusion)])
+
+    def test_the_last_attempt_decides(self) -> None:
+        failed = image_run("v0.4.0", conclusion="failure")
+        rerun = image_run("v0.4.0", run_attempt=2)
+        self.assertEqual(self.state([failed, rerun]), "ready")
+        later = image_run("v0.4.0", conclusion="failure", created_at="2026-12-01T11:00:00Z")
+        with self.assertRaises(update.UpdateError):
+            self.state([rerun, later])
+
+    def test_pending_for_too_long_is_an_error(self) -> None:
+        self.assertEqual(self.state([], "2026-12-01T10:00:00Z", now="2026-12-01T15:59:00Z"), "pending")
+        with self.assertRaisesRegex(update.UpdateError, "still not published"):
+            self.state([], "2026-12-01T10:00:00Z", now="2026-12-01T16:01:00Z")
+
+    def test_bad_version_is_refused(self) -> None:
+        with self.assertRaises(update.UpdateError):
+            update.image_state("0.4", "", None)
+
+
+class DatedEntryTests(unittest.TestCase):
+    def test_the_entry_is_headed_with_the_release_date(self) -> None:
+        tree = Tree(unreleased=True)
+        self.addCleanup(tree.cleanup)
+        update.apply(
+            "0.4.0", NEW, "https://github.com/HouseCairn/housecairn/releases/tag/v0.4.0",
+            tree.dockerfile, tree.config, tree.changelog, released="2026-12-01",
+        )  # fmt: skip
+        changelog = tree.changelog.read_text(encoding="utf-8")
+        self.assertIn("\n## 0.4.0 - 2026-12-01\n\nBuilt from `ghcr.io/housecairn/housecairn:0.4.0`", changelog)
+        self.assertIn("releases/tag/v0.4.0", changelog)
+        self.assertNotIn("## Unreleased", changelog)
+
+    def test_a_bad_date_is_refused_and_changes_nothing(self) -> None:
+        tree = Tree()
+        self.addCleanup(tree.cleanup)
+        files = {path: path.read_text(encoding="utf-8") for path in (tree.dockerfile, tree.config, tree.changelog)}
+        for released in ("2026-12-1", "1 Dec 2026", "2026-12-01\n## 9.9.9"):
+            with self.subTest(released=released), self.assertRaises(update.UpdateError):
+                update.apply(
+                    "0.4.0", NEW, "https://github.com/HouseCairn/housecairn/releases/tag/v0.4.0",
+                    tree.dockerfile, tree.config, tree.changelog, released=released,
+                )  # fmt: skip
+        for path, text in files.items():
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
+
+    def test_applying_the_same_release_twice_is_refused(self) -> None:
+        # Idempotence: once moved to 0.4.0, a second run finds nothing newer.
+        tree = Tree()
+        self.addCleanup(tree.cleanup)
+        tree.apply()
+        files = {path: path.read_text(encoding="utf-8") for path in (tree.dockerfile, tree.config, tree.changelog)}
+        with self.assertRaisesRegex(update.UpdateError, "not newer"):
+            tree.apply()
+        for path, text in files.items():
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
+        path = tree.dir / "release.json"
+        path.write_text(json.dumps(release("v0.4.0")), encoding="utf-8")
+        self.assertEqual(update.check(path, tree.dockerfile)["newer"], "false")
+
+
+class VerifyRefusalTests(unittest.TestCase):
+    """A provenance that does not verify stops the run: no digest, no pull request."""
+
+    def run_verify(self, returncode: int) -> list[list[str]]:
+        calls: list[list[str]] = []
+
+        def fake_run(command: list[str], check: bool = False) -> object:
+            calls.append(command)
+            return update.subprocess.CompletedProcess(command, returncode)
+
+        real = update.subprocess.run
+        update.subprocess.run = fake_run  # type: ignore[assignment]
+        self.addCleanup(setattr, update.subprocess, "run", real)
+        with contextlib.redirect_stdout(io.StringIO()):
+            update.verify("0.4.0", NEW)
+        return calls
+
+    def test_a_verified_provenance_passes(self) -> None:
+        self.assertEqual(self.run_verify(0), [update.verify_command("0.4.0", NEW)])
+
+    def test_a_provenance_that_does_not_verify_is_refused(self) -> None:
+        with self.assertRaisesRegex(update.UpdateError, "does not verify"):
+            self.run_verify(1)
+
+    def test_the_command_line_fails(self) -> None:
+        real = update.subprocess.run
+        update.subprocess.run = lambda command, check=False: update.subprocess.CompletedProcess(command, 1)  # type: ignore[assignment]
+        self.addCleanup(setattr, update.subprocess, "run", real)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(update.main(["verify", "0.4.0", NEW]), 1)
+        self.assertIn("does not verify", err.getvalue())
+
+
+class TokenTests(unittest.TestCase):
+    """GH_TOKEN lifts the API's anonymous rate limit, and goes nowhere else."""
+
+    def setUp(self) -> None:
+        real = os.environ.get("GH_TOKEN")
+        os.environ["GH_TOKEN"] = "test-token"
+        self.addCleanup(lambda: os.environ.pop("GH_TOKEN", None) if real is None else os.environ.update(GH_TOKEN=real))
+
+    def test_the_api_gets_the_token(self) -> None:
+        self.assertEqual(update._headers(update.LATEST_RELEASE, {})["Authorization"], "Bearer test-token")
+        self.assertIn("Authorization", update._headers(update.IMAGE_RUNS, {}))
+
+    def test_other_hosts_do_not(self) -> None:
+        for url in ("https://ghcr.io/token", "https://api.github.com.example.com/", "https://github.com/"):
+            with self.subTest(url=url):
+                self.assertNotIn("Authorization", update._headers(url, {}))
+        # The registry keeps its own pull token.
+        self.assertEqual(update._headers("https://ghcr.io/v2/x", {"Authorization": "Bearer pull"})["Authorization"], "Bearer pull")
+
+    def test_a_redirect_to_another_host_drops_the_token(self) -> None:
+        handler = update._SameHostRedirects()
+        request = update.urllib.request.Request(update.LATEST_RELEASE, headers=update._headers(update.LATEST_RELEASE, {}))
+        moved = handler.redirect_request(request, None, 302, "Found", {}, "https://objects.example.com/x")
+        self.assertIsNotNone(moved)
+        self.assertFalse(moved.has_header("Authorization"))
+        same = handler.redirect_request(request, None, 301, "Moved", {}, update.API + "repositories/1/releases/latest")
+        self.assertTrue(same.has_header("Authorization"))
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_up_to_date_says_so(self) -> None:
+        version, _ = update.current()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "release.json"
+            path.write_text(json.dumps(release(f"v{version}")), encoding="utf-8")
+            real = os.environ.pop("GITHUB_OUTPUT", None)
+            self.addCleanup(lambda: real is not None and os.environ.update(GITHUB_OUTPUT=real))
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(update.main(["check", "--release-json", str(path)]), 0)
+        self.assertIn(f"Already up to date: the app is on {version}", err.getvalue())
+        # stdout is the JSON object alone: the dry run parses it.
+        self.assertEqual(json.loads(out.getvalue())["newer"], "false")
 
 
 if __name__ == "__main__":

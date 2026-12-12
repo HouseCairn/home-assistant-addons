@@ -4,10 +4,16 @@ Run by .github/workflows/app-update.yaml, and by the tests (tests/test_app_updat
 Standard library only.
 
   app_update.py check [--release-json FILE]
-      Compare the latest published release of HouseCairn/housecairn (public API,
-      no token) with the tag in housecairn/Dockerfile. Prints a JSON object and,
+      Compare the latest published release of HouseCairn/housecairn (public API)
+      with the tag in housecairn/Dockerfile. Prints a JSON object and,
       under GitHub Actions, writes the same keys to $GITHUB_OUTPUT. `--release-json`
       reads the release from a file instead of the API (tests, dry runs).
+  app_update.py image-state <version> [--published-at TIME] [--runs-json FILE]
+      Whether HouseCairn's image workflow has published the image of the tag
+      v<version>: `ready` when its last run on that tag succeeded, `pending` while
+      there is none or it is still running (a release is published before its
+      image is built), an error when it failed, or when it is still pending six
+      hours after the release's publication time. Writes `state` to $GITHUB_OUTPUT.
   app_update.py resolve <version>
       The digest of the multi-architecture index of
       ghcr.io/housecairn/housecairn:<version> (anonymous pull token), checked: the
@@ -16,12 +22,12 @@ Standard library only.
   app_update.py consistent
       Check that `version` in housecairn/config.yaml is the tag of the FROM line of
       housecairn/Dockerfile, or that tag followed by a fourth number (D4).
-  app_update.py apply <version> <digest> <release url>
+  app_update.py apply <version> <digest> <release url> [<release date>]
       Change, together (D4), the tag and digest in housecairn/Dockerfile, `version`
       in housecairn/config.yaml (back to the plain tag, whatever fourth number it
       had), and add the entry of the changelog that points to
-      the release notes. Entries already under "Unreleased" move under the new
-      version.
+      the release notes, headed with the release date (YYYY-MM-DD) when given.
+      Entries already under "Unreleased" move under the new version.
 
   app_update.py verify <version> <digest>
       Check the signed build provenance of that digest with `gh attestation
@@ -32,8 +38,12 @@ Standard library only.
   app_update.py schedule <owner/repo> [--workflow-json FILE]
       Fail when GitHub has disabled the scheduled run of app-update.yaml (it does
       so for a public repository without activity for 60 days, and the cron then
-      stops without a word). Public API, no token. A workflow that is not on the
+      stops without a word). Public API, no token needed. A workflow that is not on the
       default branch yet, or an API that does not answer, is not a failure.
+
+The calls to api.github.com send GH_TOKEN when it is set (any token: the data is
+public), so that a run is not refused by the anonymous rate limit of the runner's
+address, shared with other jobs; ghcr.io gets its own anonymous pull token.
 """
 
 from __future__ import annotations
@@ -45,7 +55,9 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +70,13 @@ APP_REPOSITORY = "HouseCairn/housecairn"
 IMAGE = "ghcr.io/housecairn/housecairn"
 REGISTRY = "ghcr.io"
 IMAGE_PATH = "housecairn/housecairn"
-LATEST_RELEASE = f"https://api.github.com/repos/{APP_REPOSITORY}/releases/latest"
+API = "https://api.github.com/"
+LATEST_RELEASE = f"{API}repos/{APP_REPOSITORY}/releases/latest"
+IMAGE_WORKFLOW = "image.yml"
+IMAGE_RUNS = f"{API}repos/{APP_REPOSITORY}/actions/workflows/{IMAGE_WORKFLOW}/runs"
+RELEASE_DATE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z$")
+# The image workflow takes well under an hour (its publish job stops at 45 minutes).
+PENDING_LIMIT = timedelta(hours=6)
 PLATFORMS = ("linux/amd64", "linux/arm64")
 INDEX_TYPES = (
     "application/vnd.oci.image.index.v1+json",
@@ -119,9 +137,31 @@ def current(dockerfile: Path = DOCKERFILE) -> tuple[str, str]:
     return version, digest
 
 
+def _headers(url: str, headers: dict[str, str]) -> dict[str, str]:
+    """The headers of a request; GH_TOKEN goes to api.github.com, and nowhere else."""
+    out = {"User-Agent": "housecairn-app-update", **headers}
+    token = os.environ.get("GH_TOKEN", "").strip()
+    if token and url.startswith(API):
+        out["Authorization"] = f"Bearer {token}"
+    return out
+
+
+class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib keeps the Authorization header on a redirect; drop it for another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            new.remove_header("Authorization")
+        return new
+
+
+_OPENER = urllib.request.build_opener(_SameHostRedirects)
+
+
 def _get(url: str, headers: dict[str, str]) -> tuple[bytes, Any]:
-    request = urllib.request.Request(url, headers={"User-Agent": "housecairn-app-update", **headers})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 (https only)
+    request = urllib.request.Request(url, headers=_headers(url, headers))
+    with _OPENER.open(request, timeout=TIMEOUT) as response:  # noqa: S310 (https only)
         return response.read(), response.headers
 
 
@@ -176,7 +216,16 @@ def latest_release(release_json: Path | None = None) -> dict[str, str]:
     expected = f"https://github.com/{APP_REPOSITORY}/releases/tag/{tag}"
     if url != expected:
         raise UpdateError(f"release notes at {url!r}, expected {expected}")
-    return {"version": version, "tag": tag, "url": url}
+    # The day it was published (UTC), for the heading of the changelog entry.
+    published_at = str(release.get("published_at") or "")
+    published = RELEASE_DATE.fullmatch(published_at)
+    return {
+        "version": version,
+        "tag": tag,
+        "url": url,
+        "released": published["date"] if published else "",
+        "published_at": published_at if published else "",
+    }
 
 
 def check(release_json: Path | None = None, dockerfile: Path = DOCKERFILE) -> dict[str, str]:
@@ -189,8 +238,65 @@ def check(release_json: Path | None = None, dockerfile: Path = DOCKERFILE) -> di
         "latest": release["version"],
         "tag": release["tag"],
         "release_url": release["url"],
+        "released": release["released"],
+        "published_at": release["published_at"],
         "newer": "true" if newer else "false",
     }
+
+
+def image_state(
+    version: str,
+    published_at: str = "",
+    runs_json: Path | None = None,
+    now: datetime | None = None,
+) -> str:
+    """`ready`, `pending`, or an error: has the image workflow published v<version>?
+
+    The release is published when its tag is pushed, and the tag starts the image
+    workflow, which pushes the image and its attestations some minutes later: a
+    run in between must neither open a pull request nor turn red. Still pending
+    PENDING_LIMIT after the release (no run started, a run stuck) is an error.
+    """
+    parse_version(version)
+    state = _image_state(version, runs_json)
+    if state == "pending" and RELEASE_DATE.fullmatch(published_at):
+        since = datetime.strptime(published_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if (now or datetime.now(timezone.utc)) - since > PENDING_LIMIT:
+            raise UpdateError(
+                f"v{version} was published at {published_at} and its image is still not "
+                f"published by {IMAGE_WORKFLOW}: look at the Actions of {APP_REPOSITORY}"
+            )
+    return state
+
+
+def _image_state(version: str, runs_json: Path | None) -> str:
+    tag = f"v{version}"
+    if runs_json is not None:
+        runs = json.loads(runs_json.read_text(encoding="utf-8"))
+    else:
+        query = urllib.parse.urlencode({"event": "push", "branch": tag, "per_page": "10"})
+        body, _ = _get(f"{IMAGE_RUNS}?{query}", {"Accept": "application/vnd.github+json"})
+        runs = json.loads(body)
+    # Only the runs of the tag itself, by the image workflow (the API filters
+    # already; checked again, as everything this script reads).
+    found = [
+        run
+        for run in runs.get("workflow_runs", [])
+        if run.get("head_branch") == tag
+        and run.get("event") == "push"
+        and run.get("path") == f".github/workflows/{IMAGE_WORKFLOW}"
+    ]
+    if not found:
+        return "pending"
+    last = max(found, key=lambda run: (str(run.get("created_at", "")), int(run.get("run_attempt") or 1)))
+    if last.get("status") != "completed":
+        return "pending"
+    if last.get("conclusion") != "success":
+        raise UpdateError(
+            f"the image workflow of {tag} ended in {last.get('conclusion')!r} "
+            f"({last.get('html_url', IMAGE_WORKFLOW)}): no image to move to"
+        )
+    return "ready"
 
 
 def resolve(version: str) -> str:
@@ -267,10 +373,14 @@ def apply(
     dockerfile: Path = DOCKERFILE,
     config: Path = CONFIG,
     changelog: Path = CHANGELOG,
+    released: str = "",
 ) -> None:
     parse_version(version)
     if not DIGEST.fullmatch(digest):
         raise UpdateError(f"{digest!r} is not a sha256 digest")
+    if released and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", released):
+        raise UpdateError(f"{released!r} is not a date YYYY-MM-DD")
+    heading = f"## {version} - {released}" if released else f"## {version}"
     old_version, _ = current(dockerfile)
     if parse_version(version) <= parse_version(old_version):
         raise UpdateError(f"{version} is not newer than {old_version}")
@@ -290,12 +400,12 @@ def apply(
     entry = changelog_entry(version, url)
     if UNRELEASED.search(text):
         # The changes of the app made since the last version ship with this one.
-        text = UNRELEASED.sub(f"## {version}\n\n{entry}\n", text, count=1)
+        text = UNRELEASED.sub(f"{heading}\n\n{entry}\n", text, count=1)
     else:
         first = FIRST_ENTRY.search(text)
         if not first:
             raise UpdateError(f"{changelog}: no entry to put the new one before")
-        text = f"{text[: first.start()]}## {version}\n\n{entry}\n{text[first.start():]}"
+        text = f"{text[: first.start()]}{heading}\n\n{entry}\n{text[first.start():]}"
     changelog.write_text(text, encoding="utf-8")
 
 
@@ -317,15 +427,27 @@ def main(argv: list[str] | None = None) -> int:
     p_apply.add_argument("version")
     p_apply.add_argument("digest")
     p_apply.add_argument("url")
+    p_apply.add_argument("released", nargs="?", default="")
+    p_state = sub.add_parser("image-state")
+    p_state.add_argument("version")
+    p_state.add_argument("--published-at", default="")
+    p_state.add_argument("--runs-json", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
             result = check(args.release_json)
             print(json.dumps(result, indent=1))
-            output = os.environ.get("GITHUB_OUTPUT")
-            if output:
-                with open(output, "a", encoding="utf-8") as fh:
-                    fh.writelines(f"{key}={value}\n" for key, value in result.items())
+            # For the log; stdout stays the JSON object, which the dry run parses.
+            if result["newer"] == "true":
+                line = f"Housecairn {result['latest']} is newer than the app's {result['current']}."
+            else:
+                line = f"Already up to date: the app is on {result['current']}, the latest release is {result['latest']}."
+            print(line, file=sys.stderr)
+            _output(result)
+        elif args.command == "image-state":
+            state = image_state(args.version, args.published_at, args.runs_json)
+            print(f"image of v{args.version}: {state}")
+            _output({"state": state})
         elif args.command == "resolve":
             print(resolve(args.version))
         elif args.command == "verify":
@@ -335,11 +457,22 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "schedule":
             print(f"{SCHEDULED_WORKFLOW}: {schedule_state(args.repository, args.workflow_json)}")
         else:
-            apply(args.version, args.digest, args.url)
+            apply(args.version, args.digest, args.url, released=args.released)
     except UpdateError as exc:
         print(f"app_update: {exc}", file=sys.stderr)
         return 1
+    except OSError as exc:  # HTTPError and URLError are OSErrors
+        print(f"app_update: no answer from GitHub or ghcr.io: {exc}", file=sys.stderr)
+        return 1
     return 0
+
+
+def _output(values: dict[str, str]) -> None:
+    """Under GitHub Actions, the step's outputs."""
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as fh:
+            fh.writelines(f"{key}={value}\n" for key, value in values.items())
 
 
 if __name__ == "__main__":
