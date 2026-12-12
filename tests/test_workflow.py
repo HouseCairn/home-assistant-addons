@@ -76,6 +76,47 @@ class AppUpdateWorkflowTests(unittest.TestCase):
         self.assertRegex(run[0].strip(), r'^run: python3 \.github/scripts/app_update\.py verify "\$LATEST" "\$DIGEST"$')
         self.assertNotIn("continue-on-error", "\n".join(steps[verify[0]]))
 
+    def test_the_image_must_be_published_before_it_is_resolved(self) -> None:
+        # A release is published before its image: resolve, verify and the pull
+        # request wait for the image workflow, and the job's `newer` says so.
+        steps = self.steps("check")
+        names = list(steps)
+        image = [n for n, body in steps.items() if any("app_update.py image-state" in line for line in body)]
+        self.assertEqual(len(image), 1, f"steps running `app_update.py image-state`: {image}")
+        for name, body in steps.items():
+            if any("app_update.py resolve" in line or "app_update.py verify" in line for line in body):
+                with self.subTest(step=name):
+                    self.assertLess(names.index(image[0]), names.index(name))
+                    self.assertIn("steps.image.outputs.state == 'ready'", "\n".join(body))
+        outputs = "\n".join(block(self.jobs["check"], "outputs:", 4))
+        self.assertRegex(outputs, r"newer: \$\{\{ steps\.check\.outputs\.newer == 'true' && steps\.image\.outputs\.state == 'ready' \}\}")
+
+    def test_the_api_calls_carry_a_token(self) -> None:
+        # The anonymous rate limit of a runner's address is shared: a run without
+        # a token was refused once (403).
+        steps = self.steps("check")
+        for name, body in steps.items():
+            if any(re.search(r"app_update\.py (check|image-state)", line) for line in body):
+                with self.subTest(step=name):
+                    self.assertIn("GH_TOKEN: ${{ github.token }}", "\n".join(body))
+
+    def test_a_declined_release_is_not_proposed_again(self) -> None:
+        body = "\n".join(self.jobs["pull-request"])
+        self.assertIn("--state closed", body)
+        self.assertLess(body.index("--state closed"), body.index("app_update.py apply"))
+
+    def test_the_pull_request_follows_the_template(self) -> None:
+        body = "\n".join(self.jobs["pull-request"])
+        for heading in (
+            "## Summary", "## Linked issue", "## Verification", "## Documentation",
+            "## Impact on other repositories", "## AI assistance (tool and model)",
+        ):  # fmt: skip
+            with self.subTest(heading=heading):
+                self.assertIn(heading, body)
+        self.assertIn("CLA", body)
+        self.assertIn("Signed-off-by", body)
+        self.assertIn("--signoff", body)
+
     def test_nothing_may_fail_silently(self) -> None:
         self.assertNotIn("continue-on-error", self.text)
 
