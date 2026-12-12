@@ -2,49 +2,36 @@ configuration:
   allowed_hosts:
     name: Noms d'hôte
     description: >-
-      Seulement si le port 8000/tcp est ouvert (Réseau) : les noms et adresses
-      que vous tapez pour joindre Home Assistant et le port, comme
-      homeassistant.local ou 192.0.2.10, accès à distance compris ; Housecairn
-      refuse alors tout autre nom, sauf son nom interne, que l'intégration
-      utilise. Par l'ingress seul, laissez vide : tout nom est accepté. Une
-      adresse IPv6 s'écrit entre crochets.
+      Seulement avec le port ouvert : chaque nom utilisé, comme
+      homeassistant.local.
   default_language:
     name: Langue par défaut
     description: >-
       Pour les navigateurs qui ne demandent aucune langue proposée par
-      Housecairn. Vide : anglais, modifiable dans Housecairn.
+      HouseCairn.
   time_zone:
     name: Fuseau horaire
     description: >-
-      Par exemple Europe/Paris : il décide de ce qu'est « aujourd'hui ». Vide :
-      le fuseau horaire de Home Assistant.
+      Par exemple Europe/Paris. Vide : le fuseau horaire de Home Assistant.
   signup_open:
     name: Inscription ouverte
     description: >-
-      Chacun peut créer un compte depuis la page d'inscription. Demande l'envoi
-      d'e-mails et HTTPS : laissez-la fermée dans cette version.
+      Tout le monde peut créer un compte depuis la page d'inscription.
+      Nécessite l'envoi d'e-mails.
   site_url:
     name: Adresse publique
     description: >-
-      Adresse qui joint Housecairn sans passer par Home Assistant, comme son
-      port, http://192.0.2.10:8000, sans chemin. Les liens des invitations, des
-      flux de calendrier, des étiquettes QR et des e-mails sont construits
-      dessus. Vide : modifiable dans Housecairn, et ces liens, faits depuis
-      Home Assistant, ne fonctionnent pas en dehors.
+      Nécessaire aux flux de calendrier, étiquettes QR et invitations. Par
+      exemple http://192.0.2.10:8000.
   trusted_origins:
     name: Origines de confiance
     description: >-
-      Seulement si chaque formulaire répond « Session expirée » (403) derrière
-      un reverse proxy placé devant Home Assistant : l'adresse de Home Assistant
-      dans le navigateur, schéma, nom et port seulement, comme
-      https://ha.example.com. Le journal la donne (« Origin checking failed »).
-      Pas de joker.
+      Seulement si chaque formulaire répond « Session expirée » derrière un
+      reverse proxy.
   oidc_server_url:
     name: Émetteur de l'authentification unique
     description: >-
-      Adresse du fournisseur OpenID Connect (émetteur), comme
-      https://id.example.com. Vide : pas d'authentification unique depuis les
-      options.
+      Adresse du fournisseur OpenID Connect, comme https://id.example.com.
   oidc_client_id:
     name: Identifiant client de l'authentification unique
     description: L'identifiant client donné par le fournisseur.
@@ -53,16 +40,13 @@ configuration:
     description: Le secret client donné par le fournisseur, s'il en donne un.
   oidc_provider_name:
     name: Nom du bouton d'authentification unique
-    description: >-
-      Nom du fournisseur sur le bouton de connexion, comme SSO de l'entreprise.
-      Vide : Authentification unique.
+    description: Nom sur le bouton de connexion, comme SSO de l'entreprise.
   bootstrap_admin_email:
     name: Premier administrateur
     description: >-
-      Avec l'authentification unique : seule cette adresse, vérifiée par le
-      fournisseur, peut devenir le premier administrateur.
+      Avec l'authentification unique, seule cette adresse vérifiée peut
+      devenir le premier administrateur.
 network:
   8000/tcp: >-
-    Interface web de Housecairn, en HTTP sans chiffrement. Inutile avec
-    l'ingress ; nécessaire aux flux de calendrier, aux étiquettes QR et aux
-    liens des e-mails.
+    Accès HTTP non chiffré, pour les flux de calendrier, étiquettes QR et
+    invitations.

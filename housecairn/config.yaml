@@ -1,16 +1,14 @@
 # Housecairn as a Home Assistant app.
 # Keys: https://contributors.home-assistant.io/apps/reference/configuration/
 # Why each choice: docs/decisions.md.
-name: Housecairn
+name: HouseCairn
 # The tag of the HouseCairn image this app is built from (Dockerfile), a tag
 # published on ghcr.io/housecairn/housecairn: `X.Y.Z`. When only the app
 # changes on the same image, a fourth number follows it: `X.Y.Z.1`, `X.Y.Z.2`,
 # back to the plain tag with the next image (D4).
 version: "0.6.0"
 slug: housecairn
-description: >-
-  Plan home maintenance and renovation work: what to do in the house, where,
-  when, with what and for how much.
+description: Plan your home's upkeep and renovation work, room by room.
 url: https://github.com/HouseCairn/home-assistant-addons/tree/main/housecairn
 # HouseCairn's image is published for linux/amd64 and linux/arm64.
 arch:
@@ -31,7 +29,7 @@ ingress_port: 8000
 # for the whole household, and asks for its own sign-in.
 panel_admin: false
 panel_icon: mdi:home-roof
-panel_title: Housecairn
+panel_title: HouseCairn
 # The same server on a port of the host, in plain HTTP (D5): off unless the
 # user gives it a port number on the Configuration tab (Network). No `webui`:
 # with Ingress, Open Web UI opens it in Home Assistant.

@@ -1,14 +1,13 @@
-# Housecairn
+# HouseCairn
 
-Plan the maintenance and the renovation work of your home: what to do, in which
-room, when, with what material and for how much. Recurring upkeep (the battery
-of a smoke detector, the filter of the ventilation) and one-off projects
-(repainting a room) in one place, with planned budgets and history.
+Plan your home's upkeep and renovation work, room by room: what to do, when,
+with what and for how much. Recurring upkeep (the battery of a smoke detector,
+the ventilation filter) and one-off projects (repainting a room) in one place,
+with budgets and history.
 
-Self-hosted, with no telemetry and no outgoing call you have not configured.
-Its data stays in the app's folder, in your Home Assistant backups.
+Self-hosted, with no telemetry. Its data stays in the app's folder, in your
+Home Assistant backups.
 
-**Experimental**: Housecairn opens inside Home Assistant, through ingress, with
-its own sign-in. Read the **Documentation** tab before you start it.
+**Experimental.** Read the **Documentation** tab before you start it.
 
-Documentation of Housecairn: <https://docs.housecairn.app>.
+HouseCairn's documentation: <https://docs.housecairn.app>.

@@ -4,6 +4,12 @@ All notable changes of the Housecairn app. The version of the app is the tag of
 the Housecairn image it is built from, followed by a fourth number when only the
 app changes on the same image.
 
+## Unreleased
+
+- **Shorter texts.** The options (English and French), the **Documentation**
+  tab and the messages of the **Log** tab are shorter and plainer. The name is
+  written HouseCairn everywhere. Nothing else changes.
+
 ## 0.6.0
 
 Built from `ghcr.io/housecairn/housecairn:0.6.0`, a release of Housecairn. Read
