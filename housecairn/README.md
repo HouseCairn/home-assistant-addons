@@ -1,9 +1,9 @@
 # HouseCairn
 
-Plan your home's upkeep and renovation work, room by room: what to do, when,
-with what and for how much. Recurring upkeep (the battery of a smoke detector,
-the ventilation filter) and one-off projects (repainting a room) in one place,
-with budgets and history.
+Your home's upkeep, remembered for you: tasks by room and appliance, reminders,
+what to buy. Recurring upkeep (the battery of a smoke detector, the ventilation
+filter) comes back by itself; projects (repainting a room), quotes and budget
+are in the same place.
 
 Self-hosted, with no telemetry. Its data stays in the app's folder, in your
 Home Assistant backups.

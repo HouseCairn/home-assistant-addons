@@ -1,8 +1,8 @@
 # HouseCairn apps for Home Assistant
 
-**Everything your home needs, room by room: what to do, when, with what, and for how much.**
+**Your home's upkeep, remembered for you.**
 
-HouseCairn helps you not forget the upkeep of your home, know what it costs and plan its renovation work, room by room. See [what HouseCairn does](https://github.com/HouseCairn/housecairn#what-it-does).
+HouseCairn tracks what each room and appliance needs, reminds the household when it's due, and tells you what to buy. Projects, quotes and budget too. See [what HouseCairn does](https://github.com/HouseCairn/housecairn#what-it-does).
 
 This repository runs HouseCairn as a Home Assistant app (formerly "add-on"),
 opened from Home Assistant's sidebar: no other server to keep. For example:
@@ -16,7 +16,7 @@ opened from Home Assistant's sidebar: no other server to keep. For example:
 
 [![Lint](https://github.com/HouseCairn/home-assistant-addons/actions/workflows/lint.yaml/badge.svg?branch=main)](https://github.com/HouseCairn/home-assistant-addons/actions/workflows/lint.yaml?query=branch%3Amain)
 [![Release](https://img.shields.io/github/v/release/HouseCairn/home-assistant-addons)](https://github.com/HouseCairn/home-assistant-addons/releases)
-![status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
+![status: beta](https://img.shields.io/badge/status-beta-orange.svg)
 ![Supports aarch64](https://img.shields.io/badge/aarch64-yes-green.svg)
 ![Supports amd64](https://img.shields.io/badge/amd64-yes-green.svg)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
@@ -24,7 +24,7 @@ opened from Home Assistant's sidebar: no other server to keep. For example:
 [![Open your Home Assistant instance and show the add app repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FHouseCairn%2Fhome-assistant-addons)
 
 > [!WARNING]
-> HouseCairn is alpha software. Expect bugs and breaking changes between versions.
+> HouseCairn is beta software. Expect bugs and breaking changes between versions.
 > Back up your data before every upgrade: a Home Assistant backup includes this app's data.
 
 <p align="center">
@@ -90,7 +90,7 @@ Each is explained in [DOCS.md](housecairn/DOCS.md#limits):
 
 ## Project status
 
-**Alpha.** The app's version is the version of the HouseCairn image it is built
+**Beta.** The app's version is the version of the HouseCairn image it is built
 from, plus a fourth number when only the app changes. Updates may change
 behaviour: read the [changelog](housecairn/CHANGELOG.md) and make a backup
 first.
@@ -123,7 +123,7 @@ request states which AI tool and model were used.
 - [housecairn](https://github.com/HouseCairn/housecairn): the web application, to install first.
 - [home-assistant-addons](https://github.com/HouseCairn/home-assistant-addons): HouseCairn as a Home Assistant app (add-on) (this repository).
 - [home-assistant-housecairn](https://github.com/HouseCairn/home-assistant-housecairn): the Home Assistant integration (HACS).
-- [housecairn-mobile](https://github.com/HouseCairn/housecairn-mobile): the phone app for iOS and Android, in development, not on the stores yet.
+- [housecairn-mobile](https://github.com/HouseCairn/housecairn-mobile): the phone app for iOS and Android, iPhone beta on TestFlight, not on the stores yet.
 - [website](https://github.com/HouseCairn/website): the site <https://housecairn.app>.
 
 Website: <https://housecairn.app>. Documentation, in English and French:
