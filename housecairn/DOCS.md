@@ -1,8 +1,8 @@
 # HouseCairn
 
-HouseCairn plans the upkeep and renovation work of a home: what to do, in which
-room, when, with what and for how much. This app runs it next to Home
-Assistant. HouseCairn's own documentation: <https://docs.housecairn.app>.
+HouseCairn is the upkeep logbook for your home: it tracks what each room and
+appliance needs, reminds the household when it's due, and tells you what to buy.
+Projects, quotes and budget too. This app runs it next to Home Assistant. HouseCairn's own documentation: <https://docs.housecairn.app>.
 
 **Experimental.** HouseCairn opens inside Home Assistant, and can be added to
 the sidebar. A port of its own is off by default (see [The port](#the-port)).

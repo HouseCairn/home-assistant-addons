@@ -1,4 +1,4 @@
-# Housecairn as a Home Assistant app.
+# HouseCairn as a Home Assistant app.
 # Keys: https://contributors.home-assistant.io/apps/reference/configuration/
 # Why each choice: docs/decisions.md.
 name: HouseCairn
@@ -8,7 +8,7 @@ name: HouseCairn
 # back to the plain tag with the next image (D4).
 version: "0.7.0"
 slug: housecairn
-description: Plan your home's upkeep and renovation work, room by room.
+description: "Your home's upkeep, remembered for you: tasks by room, reminders, what to buy."
 url: https://github.com/HouseCairn/home-assistant-addons/tree/main/housecairn
 # HouseCairn's image is published for linux/amd64 and linux/arm64.
 arch:
