@@ -45,6 +45,7 @@ class PermissiveApp(BaseHTTPRequestHandler):
     head = ""  # markup for the page's <head>, such as a <meta name="referrer">
     refuse_null = False  # behave as the app of issue #11: 403 for `Origin: null`
     accept_cross_site = False  # an app that no longer refuses the POST of another site
+    landing = "/instance/"  # where the first administrator is sent: 0.7.0 vs 1.0.0-beta
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         pass
@@ -69,8 +70,8 @@ class PermissiveApp(BaseHTTPRequestHandler):
             if self.policy:
                 headers["Referrer-Policy"] = self.policy
             self.reply(200, form.encode(), headers)
-        elif self.path == "/instance/":
-            self.reply(200, b"overview", {"Content-Type": "text/html"})
+        elif self.path in ("/instance/", "/h/start/", "/elsewhere/"):
+            self.reply(200, b"page", {"Content-Type": "text/html"})
         else:
             self.reply(404)
 
@@ -82,7 +83,7 @@ class PermissiveApp(BaseHTTPRequestHandler):
             self.reply(403)
         else:
             prefix = self.headers.get("X-Ingress-Path", "")
-            self.reply(302, headers={"Location": f"http://x{prefix}/instance/"})
+            self.reply(302, headers={"Location": f"http://x{prefix}{self.landing}"})
 
 
 class quiet_ingress(ingress.Ingress):  # noqa: N801 (a handler class)
@@ -104,7 +105,8 @@ class FirstAdminTests(unittest.TestCase):
         old = os.environ.get("APP_URL")
         os.environ["APP_URL"] = f"http://127.0.0.1:{self.app.server_port}"
         self.addCleanup(lambda: os.environ.__setitem__("APP_URL", old) if old else os.environ.pop("APP_URL", None))
-        for name, default in (("policy", None), ("head", ""), ("refuse_null", False), ("accept_cross_site", False)):
+        defaults = (("policy", None), ("head", ""), ("refuse_null", False), ("accept_cross_site", False))
+        for name, default in (*defaults, ("landing", "/instance/")):
             setattr(PermissiveApp, name, default)
             self.addCleanup(setattr, PermissiveApp, name, default)
 
@@ -157,6 +159,27 @@ class FirstAdminTests(unittest.TestCase):
         code, report = self.run_browser(direct.server_port, "--expect-policy", "no-referrer")
         self.assertEqual(code, 1)
         self.assertIn("same-origin", str(report["error"]))
+
+    def test_both_landings_pass_under_ingress_and_on_the_port(self) -> None:
+        # Image 0.7.0 lands on /instance/, 1.0.0-beta on /h/start/: the page must open (200).
+        for landing in ("/instance/", "/h/start/"):
+            with self.subTest(landing=landing):
+                PermissiveApp.landing = landing
+                code, report = self.run_browser(
+                    self.ingress_port(), "--frame", "--expect-policy", "no-referrer", base=BASE
+                )
+                self.assertEqual((code, report["result"]), (0, "PASS"), report)
+                self.assertEqual(report["landing"], {"path": f"{BASE}{landing}", "status": 200})  # type: ignore[index]
+                code, report = self.run_browser(self.app.server_port)
+                self.assertEqual((code, report["result"]), (0, "PASS"), report)
+                self.assertEqual(report["landing"], {"path": landing, "status": 200})  # type: ignore[index]
+
+    def test_another_landing_fails(self) -> None:
+        PermissiveApp.landing = "/elsewhere/"
+        code, report = self.run_browser(self.app.server_port)
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["result"], "FAIL")
+        self.assertNotIn("landing", report)
 
     def test_the_port_case_needs_no_policy(self) -> None:
         code, report = self.run_browser(self.app.server_port)
