@@ -111,6 +111,31 @@ pinned by digest in the Dockerfile; tag, digest, `version` and the changelog
 change in the same commit (for a new image; a change of the app alone only
 moves the fourth number and the changelog).
 
+**On a beta, no fourth number** (amended 2026-12-27). The app follows
+HouseCairn's beta pre-releases (D13). On one, `version` is the image tag as it
+is, `1.0.0-beta.2`, and takes no fourth number; the checks refuse one after a
+pre-release tag. The reason is how Home Assistant compares versions. Both the
+Supervisor and Home Assistant Core use AwesomeVersion, pinned at 25.8.0 (the
+Supervisor's `requirements.txt`, Core's `package_constraints.txt`). The
+Supervisor offers an update when the versions differ (`need_update`:
+`self.version != self.latest_version`, in `supervisor/apps/app.py`); Home
+Assistant's update entity, which Settings, Updates lists, only when the new one
+compares greater (`_version_is_newer`: `latest > installed`, in
+`homeassistant/components/update/entity.py`). AwesomeVersion orders betas
+among themselves and against final releases: `0.7.0` < `0.7.0.1` <
+`1.0.0-beta.2` < `1.0.0-beta.10` < `1.0.0` < `1.0.0.1`. But it reads a
+pre-release only as letters and one number (its `RE_MODIFIER`,
+`^((?:\d+\-|\d|))(([a-z]+)\.?(\d*))$`), and anything longer compares neither
+greater nor smaller: `1.0.0-beta.2.1` (or `-beta.2-1`, `-beta.2.app1`) is not
+newer than `1.0.0-beta.2`, and `1.0.0-beta.3` is not newer than it. The update
+entity would offer neither. `1.0.0-beta.2+1` is not newer than `1.0.0-beta.2`
+either, and `+` is not allowed in a Docker tag, with which the Supervisor names
+the image it builds (`{image}:{version}`, in `supervisor/docker/app.py`). So a
+change of the app alone during a beta ships with the next pre-release or the
+final release of HouseCairn; on a final release, the fourth number applies as
+above. The app linter accepts the form: `version` is a plain string in its
+`config.schema.json` (`frenck/action-app-linter` v2.21.3).
+
 ## D5. Plain HTTP, through ingress and on the optional port
 
 The first version opened HouseCairn on port 8000 of the host, without ingress.
@@ -485,9 +510,9 @@ Dockerfile alone, without `version` in `config.yaml` and the changelog. The
 workflow `.github/workflows/app-update.yaml` does it instead, every hour and
 on demand:
 
-1. it compares the latest published release of HouseCairn (the public
-   `releases/latest` API, which returns no draft nor pre-release) with the tag
-   in the Dockerfile, as version numbers;
+1. it compares the newest published release of HouseCairn, a final release
+   `vX.Y.Z` or a beta pre-release `vX.Y.Z-beta.N` (see "Betas" below), with
+   the tag in the Dockerfile, as version numbers;
 2. when the release is newer, it waits for its image: the release is published
    when its tag is pushed, and the tag starts HouseCairn's `image.yml`, which
    pushes the image and its attestations some minutes later. Until the last run
@@ -499,7 +524,8 @@ on demand:
    `linux/amd64` and `linux/arm64`;
 4. it verifies the signed build provenance of that digest with
    `gh attestation verify` (Sigstore): built by HouseCairn's `image.yml`
-   workflow, from the tag `refs/tags/vX.Y.Z`, on a GitHub-hosted runner, the
+   workflow, from the release's tag (`refs/tags/vX.Y.Z` or
+   `refs/tags/vX.Y.Z-beta.N`), on a GitHub-hosted runner, the
    identity that HouseCairn's `docs/security/verify-image.md` documents.
    HouseCairn signs its image with GitHub's artifact attestations, not with a
    separate `cosign sign`: the provenance is the signature to check;
@@ -515,6 +541,26 @@ The pull request says what to check before merging: the release notes and
 the "Home Assistant impact" of HouseCairn's pull requests, for an option, a
 variable or a behaviour behind Ingress that the app must follow
 (`config.yaml`, `run.py`). The start test (D14) runs on it.
+
+**Betas** (amended 2026-12-27; until then the app took final releases only,
+through `releases/latest`, which never returns a pre-release). The app follows
+HouseCairn's beta pre-releases, as HouseCairn's `beta` image tag does
+(HouseCairn's `scripts/image_tags.py`, ADR 0015 there): the workflow reads the
+list of releases (`releases?per_page=100`, newest first) and takes the highest
+version in SemVer order, `0.7.0` < `1.0.0-beta.1` < `1.0.0-beta.2` <
+`1.0.0-beta.10` < `1.0.0` < `1.0.1-beta.1`. Left out: drafts, other
+pre-releases (`-rc.N`, `-alpha.N`, which `beta` does not follow either), and a
+release whose pre-release flag disagrees with its tag (a `-beta.N` tag not
+marked as a pre-release, or `vX.Y.Z` marked as one). The image is pinned by the
+tag of the version, `1.0.0-beta.2`, which HouseCairn's `image.yml` publishes
+for the tag `v1.0.0-beta.2` together with `sha-<commit>` and, while it is the
+newest, `beta`. `beta` moves, like `latest`, and is never used. The pull
+request, the wait for the image, the digest and the provenance check are the
+same as for a final release. The changelog entry says "a beta pre-release of
+HouseCairn". The app stays at `stage: experimental` in `config.yaml` (the
+Supervisor and the linter allow `stable`, `experimental` and `deprecated`):
+software in beta is not `stable`. A change of the app alone on a beta takes no
+fourth number (D4).
 
 **Who opens the pull request: the project's GitHub App.** A pull request
 opened with the workflow's `GITHUB_TOKEN` starts no workflow, so its checks
@@ -574,9 +620,9 @@ The branch is only replaced for a newer release, and only while every commit
 on it is the App's: changes made by hand on it (an option the release needs)
 are never overwritten; the run then stops and asks for the update by hand.
 `lint.yaml` runs the same steps on every pull request, without pushing
-anything (**App update (dry run)**): the app against the latest release, then
-a copy moved back to 0.3.0, which must be found out of date, resolved,
-verified and changed.
+anything (**App update (dry run)**): the app against the newest release or
+beta, then a copy moved back to 0.3.0, which must be found out of date against
+it, resolved, verified and changed.
 
 ## D14. A start test on every pull request
 

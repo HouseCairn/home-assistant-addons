@@ -90,8 +90,10 @@ Each is explained in [DOCS.md](housecairn/DOCS.md#limits):
 
 ## Project status
 
-**Beta.** The app's version is the version of the HouseCairn image it is built
-from, plus a fourth number when only the app changes. Updates may change
+**Beta.** The app follows HouseCairn's beta pre-releases as well as its final
+releases. The app's version is the version of the HouseCairn image it is built
+from (`1.0.0-beta.2`, `1.0.0`), plus a fourth number when only the app changes
+on a final release. Updates may change
 behaviour: read the [changelog](housecairn/CHANGELOG.md) and make a backup
 first.
 

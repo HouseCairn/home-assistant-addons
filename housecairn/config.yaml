@@ -3,9 +3,10 @@
 # Why each choice: docs/decisions.md.
 name: HouseCairn
 # The tag of the HouseCairn image this app is built from (Dockerfile), a tag
-# published on ghcr.io/housecairn/housecairn: `X.Y.Z`. When only the app
-# changes on the same image, a fourth number follows it: `X.Y.Z.1`, `X.Y.Z.2`,
-# back to the plain tag with the next image (D4).
+# published on ghcr.io/housecairn/housecairn: `X.Y.Z`, or `X.Y.Z-beta.N` for a
+# beta. When only the app changes on the same final release, a fourth number
+# follows it: `X.Y.Z.1`, `X.Y.Z.2`, back to the plain tag with the next image.
+# A beta takes none: Home Assistant would not see it as newer (D4).
 version: "0.7.0"
 slug: housecairn
 description: "Your home's upkeep, remembered for you: tasks by room, reminders, what to buy."
@@ -14,6 +15,7 @@ url: https://github.com/HouseCairn/home-assistant-addons/tree/main/housecairn
 arch:
   - aarch64
   - amd64
+# Not `stable` while the app follows HouseCairn's betas (D13).
 stage: experimental
 # No `image`: the Supervisor builds the Dockerfile of this folder on the
 # device, a thin layer over HouseCairn's published multi-architecture image

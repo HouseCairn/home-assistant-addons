@@ -39,17 +39,25 @@ def release(tag: str, **extra: object) -> dict[str, object]:
     }
 
 
-class Tree:
-    """A copy of the app's three files, at version 0.3.1."""
+def releases(*items: dict[str, object]) -> list[dict[str, object]]:
+    return list(items)
 
-    def __init__(self, unreleased: bool = False, config_version: str = "0.3.1") -> None:
+
+def beta(tag: str, **extra: object) -> dict[str, object]:
+    return release(tag, prerelease=True, **extra)
+
+
+class Tree:
+    """A copy of the app's three files, on the image 0.3.1 (or `tag`)."""
+
+    def __init__(self, unreleased: bool = False, config_version: str = "0.3.1", tag: str = "0.3.1") -> None:
         self.dir = Path(tempfile.mkdtemp())
         for name in ("Dockerfile", "config.yaml", "CHANGELOG.md"):
             shutil.copy(REPO / "housecairn" / name, self.dir / name)
         text = self.dockerfile.read_text(encoding="utf-8")
         version, digest = update.current(self.dockerfile)
         self.dockerfile.write_text(
-            text.replace(f":{version}@{digest}", f":0.3.1@{OLD}"), encoding="utf-8"
+            text.replace(f":{version}@{digest}", f":{tag}@{OLD}"), encoding="utf-8"
         )
         config = self.config.read_text(encoding="utf-8")
         self.config.write_text(
@@ -98,14 +106,14 @@ class CheckTests(unittest.TestCase):
         self.tree = Tree()
         self.addCleanup(self.tree.cleanup)
 
-    def check(self, data: dict[str, object]) -> dict[str, str]:
-        path = self.tree.dir / "release.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
+    def check(self, data: dict[str, object] | list[dict[str, object]]) -> dict[str, str]:
+        path = self.tree.dir / "releases.json"
+        path.write_text(json.dumps(data if isinstance(data, list) else [data]), encoding="utf-8")
         return update.check(path, self.tree.dockerfile)
 
     def test_the_repository_dockerfile_is_read(self) -> None:
         version, digest = update.current()
-        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(version, r"^\d+\.\d+\.\d+(-beta\.\d+)?$")
         self.assertRegex(digest, r"^sha256:[0-9a-f]{64}$")
 
     def test_same_version_is_up_to_date(self) -> None:
@@ -126,19 +134,120 @@ class CheckTests(unittest.TestCase):
     def test_refused_releases(self) -> None:
         for data in (
             release("v0.4.0", draft=True),
-            release("v0.4.0", prerelease=True),
+            release("v0.4.0", prerelease=True),  # the flag and the tag disagree
+            release("v0.4.0-beta.1"),  # likewise
             release("0.4.0"),
             release("v0.4"),
-            release("v0.4.0-rc.1"),
+            release("v0.4.0.1"),
+            release("v04.0.0"),
+            beta("v0.4.0-rc.1"),
+            beta("v0.4.0-alpha.1"),
+            beta("v0.4.0-beta"),
+            beta("v0.4.0-beta.01"),
+            beta("v0.4.0-beta.1.1"),
             release("v0.4.0", html_url="https://example.com/notes"),
+            release("vbeta"),
+            [],
         ):
             with self.subTest(data=data), self.assertRaises(update.UpdateError):
                 self.check(data)
+
+    def test_not_a_list_is_refused(self) -> None:
+        path = self.tree.dir / "releases.json"
+        path.write_text(json.dumps(release("v0.4.0")), encoding="utf-8")
+        with self.assertRaisesRegex(update.UpdateError, "not a list"):
+            update.check(path, self.tree.dockerfile)
 
     def test_a_dockerfile_without_a_pinned_base_is_refused(self) -> None:
         self.tree.dockerfile.write_text("FROM ghcr.io/housecairn/housecairn:latest\n", encoding="utf-8")
         with self.assertRaises(update.UpdateError):
             update.current(self.tree.dockerfile)
+
+
+class BetaTests(unittest.TestCase):
+    """The app follows HouseCairn's betas: the newest release or beta pre-release, in SemVer order."""
+
+    def setUp(self) -> None:
+        self.tree = Tree(tag="0.7.0", config_version="0.7.0")
+        self.addCleanup(self.tree.cleanup)
+
+    def check(self, *items: dict[str, object], tree: Tree | None = None) -> dict[str, str]:
+        tree = tree or self.tree
+        path = tree.dir / "releases.json"
+        path.write_text(json.dumps(releases(*items)), encoding="utf-8")
+        return update.check(path, tree.dockerfile)
+
+    def test_a_beta_is_newer_than_the_last_final_release(self) -> None:
+        # The order of the API: newest first, a beta before the final release it follows.
+        result = self.check(beta("v1.0.0-beta.2"), beta("v1.0.0-beta.1"), release("v0.7.0"), release("v0.6.0"))
+        self.assertEqual(
+            (result["latest"], result["tag"], result["prerelease"], result["newer"]),
+            ("1.0.0-beta.2", "v1.0.0-beta.2", "true", "true"),
+        )
+        self.assertEqual(result["release_url"], "https://github.com/HouseCairn/housecairn/releases/tag/v1.0.0-beta.2")
+
+    def test_the_highest_version_wins_whatever_the_order_of_the_list(self) -> None:
+        items = [release("v0.7.0"), beta("v1.0.0-beta.10"), beta("v1.0.0-beta.2"), beta("v1.0.0-beta.9")]
+        for order in (items, items[::-1]):
+            with self.subTest(order=[i["tag_name"] for i in order]):
+                self.assertEqual(self.check(*order)["latest"], "1.0.0-beta.10")
+
+    def test_the_final_release_comes_after_its_betas(self) -> None:
+        result = self.check(beta("v1.0.0-beta.3"), release("v1.0.0"), beta("v1.0.0-beta.2"))
+        self.assertEqual((result["latest"], result["prerelease"]), ("1.0.0", "false"))
+        # And the beta of the next version after it.
+        self.assertEqual(self.check(release("v1.0.0"), beta("v1.0.1-beta.1"))["latest"], "1.0.1-beta.1")
+
+    def test_drafts_and_other_pre_releases_are_left_out(self) -> None:
+        result = self.check(
+            release("v2.0.0", draft=True),
+            beta("v1.0.0-beta.9", draft=True),
+            beta("v1.0.0-rc.1"),
+            beta("v1.0.0-alpha.1"),
+            release("v1.0.0-beta.4"),  # not marked as a pre-release
+            beta("v1.0.0-beta.2"),
+            release("v0.7.0"),
+        )
+        self.assertEqual(result["latest"], "1.0.0-beta.2")
+
+    def test_the_app_on_a_beta(self) -> None:
+        tree = Tree(tag="1.0.0-beta.2", config_version="1.0.0-beta.2")
+        self.addCleanup(tree.cleanup)
+        self.assertEqual(update.current(tree.dockerfile), ("1.0.0-beta.2", OLD))
+        for items, latest, newer in (
+            ((beta("v1.0.0-beta.2"), release("v0.7.0")), "1.0.0-beta.2", "false"),
+            ((beta("v1.0.0-beta.1"), release("v0.7.0")), "1.0.0-beta.1", "false"),
+            ((beta("v1.0.0-beta.3"), beta("v1.0.0-beta.2")), "1.0.0-beta.3", "true"),
+            ((release("v1.0.0"), beta("v1.0.0-beta.2")), "1.0.0", "true"),
+        ):
+            with self.subTest(latest=latest):
+                result = self.check(*items, tree=tree)
+                self.assertEqual((result["current"], result["latest"], result["newer"]), ("1.0.0-beta.2", latest, newer))
+
+    def test_semver_order(self) -> None:
+        ordered = [
+            "0.7.0", "1.0.0-beta.0", "1.0.0-beta.1", "1.0.0-beta.2", "1.0.0-beta.10",
+            "1.0.0", "1.0.1-beta.1", "1.0.1", "1.1.0-beta.1", "10.0.0",
+        ]  # fmt: skip
+        self.assertEqual(sorted(ordered, key=update.parse_version), ordered)
+        self.assertEqual(len({update.parse_version(v) for v in ordered}), len(ordered))
+        self.assertEqual([update.is_prerelease(v) for v in ("1.0.0-beta.2", "1.0.0")], [True, False])
+
+    def test_the_moving_beta_tag_is_never_a_version(self) -> None:
+        # `beta` and `latest` move: the app pins the tag of the version, X.Y.Z-beta.N.
+        for moving in ("beta", "latest", "edge", "1.0", "sha-0123456"):
+            with self.subTest(tag=moving):
+                for call in (
+                    lambda: update.resolve(moving),  # refused before any request
+                    lambda: update.verify_command(moving, NEW),
+                    lambda: update.image_state(moving, "", None),
+                    lambda: update.apply(moving, NEW, "https://example.com/", self.tree.dockerfile, self.tree.config, self.tree.changelog),
+                ):
+                    with self.assertRaises(update.UpdateError):
+                        call()
+                self.tree.dockerfile.write_text(f"FROM ghcr.io/housecairn/housecairn:{moving}@{NEW}\n", encoding="utf-8")
+                with self.assertRaises(update.UpdateError):
+                    update.current(self.tree.dockerfile)
 
 
 class IndexTests(unittest.TestCase):
@@ -265,6 +374,58 @@ class ModuleVersionTests(unittest.TestCase):
                 self.assertFalse(update.module_version_matches(version, "0.5.1"))
         self.assertFalse(update.module_version_matches("0.5.11", "0.5.1"))
 
+    def test_a_beta_takes_no_fourth_number(self) -> None:
+        # AwesomeVersion (the Supervisor, Home Assistant's update entity) orders
+        # 1.0.0-beta.2.1 neither after 1.0.0-beta.2 nor before 1.0.0-beta.3 (D4).
+        self.assertTrue(update.module_version_matches("1.0.0-beta.2", "1.0.0-beta.2"))
+        for version in (
+            "1.0.0-beta.2.1", "1.0.0-beta.2-1", "1.0.0-beta.2+1", "1.0.0-beta.21",
+            "1.0.0-beta.3", "1.0.0", "1.0.0.1", "1.0.0-beta.2 ",
+        ):  # fmt: skip
+            with self.subTest(version=version):
+                self.assertFalse(update.module_version_matches(version, "1.0.0-beta.2"))
+
+    def test_consistent_on_a_beta(self) -> None:
+        for config_version, ok in (("1.0.0-beta.2", True), ("1.0.0-beta.2.1", False), ("1.0.0", False)):
+            tree = Tree(tag="1.0.0-beta.2", config_version=config_version)
+            self.addCleanup(tree.cleanup)
+            with self.subTest(config_version=config_version):
+                if ok:
+                    self.assertEqual(update.consistent(tree.dockerfile, tree.config), config_version)
+                else:
+                    with self.assertRaisesRegex(update.UpdateError, "pre-release takes no fourth number"):
+                        update.consistent(tree.dockerfile, tree.config)
+
+    def test_from_a_final_release_to_a_beta_and_on(self) -> None:
+        tree = Tree(tag="0.7.0", config_version="0.7.0.1")
+        self.addCleanup(tree.cleanup)
+        for version in ("1.0.0-beta.2", "1.0.0-beta.3", "1.0.0", "1.0.1-beta.1"):
+            with self.subTest(version=version):
+                tree.apply(version)
+                self.assertEqual(update.current(tree.dockerfile), (version, NEW))
+                self.assertEqual(update.CONFIG_VERSION.findall(tree.config.read_text(encoding="utf-8")), [version])
+                self.assertEqual(update.consistent(tree.dockerfile, tree.config), version)
+        changelog = tree.changelog.read_text(encoding="utf-8")
+        self.assertIn(
+            "## 1.0.0-beta.2\n\nBuilt from `ghcr.io/housecairn/housecairn:1.0.0-beta.2`, a beta pre-release of HouseCairn.",
+            changelog,
+        )
+        self.assertIn("## 1.0.0\n\nBuilt from `ghcr.io/housecairn/housecairn:1.0.0`, a release of HouseCairn.", changelog)
+        self.assertIn("releases/tag/v1.0.0-beta.2)", changelog)
+        order = [changelog.index(f"## {v}\n") for v in ("1.0.1-beta.1", "1.0.0", "1.0.0-beta.3", "1.0.0-beta.2")]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(order[-1], changelog.index("## 0.7.0"))
+
+    def test_an_older_beta_is_refused_and_changes_nothing(self) -> None:
+        for tag, version in (("1.0.0-beta.2", "1.0.0-beta.1"), ("1.0.0-beta.2", "1.0.0-beta.2"), ("1.0.0", "1.0.0-beta.9"), ("0.7.0", "0.7.0-beta.1")):
+            tree = Tree(tag=tag, config_version=tag)
+            self.addCleanup(tree.cleanup)
+            files = {path: path.read_text(encoding="utf-8") for path in (tree.dockerfile, tree.config, tree.changelog)}
+            with self.subTest(tag=tag, version=version), self.assertRaisesRegex(update.UpdateError, "not newer"):
+                tree.apply(version)
+            for path, text in files.items():
+                self.assertEqual(path.read_text(encoding="utf-8"), text)
+
     def test_consistent_reads_both_files(self) -> None:
         for config_version, ok in (("0.3.1", True), ("0.3.1.4", True), ("0.3.2", False), ("0.3.1.0", False), ("0.4.0.1", False)):
             tree = Tree(config_version=config_version)
@@ -349,8 +510,8 @@ class ReleaseDateTests(unittest.TestCase):
         self.addCleanup(self.tree.cleanup)
 
     def check(self, data: dict[str, object]) -> dict[str, str]:
-        path = self.tree.dir / "release.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
+        path = self.tree.dir / "releases.json"
+        path.write_text(json.dumps([data]), encoding="utf-8")
         return update.check(path, self.tree.dockerfile)
 
     def test_the_publication_date_is_read(self) -> None:
@@ -415,6 +576,18 @@ class ImageStateTests(unittest.TestCase):
         with self.assertRaises(update.UpdateError):
             update.image_state("0.4", "", None)
 
+    def test_the_run_of_a_beta_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.json"
+            path.write_text(json.dumps({"workflow_runs": [image_run("v1.0.0-beta.2")]}), encoding="utf-8")
+            self.assertEqual(update.image_state("1.0.0-beta.2", "", path), "ready")
+            # The run of another beta, or of the final release, is not this one's.
+            self.assertEqual(update.image_state("1.0.0-beta.3", "", path), "pending")
+            self.assertEqual(update.image_state("1.0.0", "", path), "pending")
+        self.assertEqual(
+            update.verify_command("1.0.0-beta.2", NEW)[-2], "refs/tags/v1.0.0-beta.2"
+        )
+
 
 class DatedEntryTests(unittest.TestCase):
     def test_the_entry_is_headed_with_the_release_date(self) -> None:
@@ -452,8 +625,8 @@ class DatedEntryTests(unittest.TestCase):
             tree.apply()
         for path, text in files.items():
             self.assertEqual(path.read_text(encoding="utf-8"), text)
-        path = tree.dir / "release.json"
-        path.write_text(json.dumps(release("v0.4.0")), encoding="utf-8")
+        path = tree.dir / "releases.json"
+        path.write_text(json.dumps([release("v0.4.0")]), encoding="utf-8")
         self.assertEqual(update.check(path, tree.dockerfile)["newer"], "false")
 
 
@@ -499,7 +672,7 @@ class TokenTests(unittest.TestCase):
         self.addCleanup(lambda: os.environ.pop("GH_TOKEN", None) if real is None else os.environ.update(GH_TOKEN=real))
 
     def test_the_api_gets_the_token(self) -> None:
-        self.assertEqual(update._headers(update.LATEST_RELEASE, {})["Authorization"], "Bearer test-token")
+        self.assertEqual(update._headers(update.RELEASES, {})["Authorization"], "Bearer test-token")
         self.assertIn("Authorization", update._headers(update.IMAGE_RUNS, {}))
 
     def test_other_hosts_do_not(self) -> None:
@@ -511,7 +684,7 @@ class TokenTests(unittest.TestCase):
 
     def test_a_redirect_to_another_host_drops_the_token(self) -> None:
         handler = update._SameHostRedirects()
-        request = update.urllib.request.Request(update.LATEST_RELEASE, headers=update._headers(update.LATEST_RELEASE, {}))
+        request = update.urllib.request.Request(update.RELEASES, headers=update._headers(update.RELEASES, {}))
         moved = handler.redirect_request(request, None, 302, "Found", {}, "https://objects.example.com/x")
         self.assertIsNotNone(moved)
         self.assertFalse(moved.has_header("Authorization"))
@@ -523,12 +696,13 @@ class CommandLineTests(unittest.TestCase):
     def test_up_to_date_says_so(self) -> None:
         version, _ = update.current()
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "release.json"
-            path.write_text(json.dumps(release(f"v{version}")), encoding="utf-8")
+            path = Path(directory) / "releases.json"
+            tag = f"v{version}"
+            path.write_text(json.dumps([release(tag, prerelease=update.is_prerelease(version))]), encoding="utf-8")
             real = os.environ.pop("GITHUB_OUTPUT", None)
             self.addCleanup(lambda: real is not None and os.environ.update(GITHUB_OUTPUT=real))
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(update.main(["check", "--release-json", str(path)]), 0)
+                self.assertEqual(update.main(["check", "--releases-json", str(path)]), 0)
         self.assertIn(f"Already up to date: the app is on {version}", err.getvalue())
         # stdout is the JSON object alone: the dry run parses it.
         self.assertEqual(json.loads(out.getvalue())["newer"], "false")

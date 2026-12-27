@@ -13,10 +13,11 @@ update** workflow ([`app-update.yaml`](.github/workflows/app-update.yaml),
 [D13](docs/decisions.md#d13-a-pull-request-for-each-housecairn-release)) opens
 the pull request.
 
-- **When**: every hour. It does nothing until the latest stable release of
-  HouseCairn is newer than the app, and until HouseCairn's image workflow has
-  published its image (a release comes before its image). Pre-releases and drafts
-  are never taken.
+- **When**: every hour. It does nothing until the newest release of
+  HouseCairn, a final release or a beta pre-release (`X.Y.Z-beta.N`), is newer
+  than the app, and until HouseCairn's image workflow has published its image (a
+  release comes before its image). Drafts and other pre-releases (`-rc.N`,
+  `-alpha.N`) are never taken.
 - **What it checks**: the digest of the image's multi-architecture index on
   ghcr.io, and its signed build provenance (`gh attestation verify`): built by
   HouseCairn's `image.yml` from the release's tag, on a GitHub-hosted runner.
