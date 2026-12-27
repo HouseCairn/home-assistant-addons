@@ -31,7 +31,8 @@ sends `Origin: null` here and is refused. The report has both policies.
 First, the same POST as if another site sent it (`Sec-Fetch-Site: cross-site`,
 with `Origin` that site's, then `null` as from a page in `no-referrer`), with
 the page's cookie and token, the worst case: both must be refused (403). Then the real one: it must create the administrator (302 to the
-instance's overview, under <base>), and the next page must open signed in.
+first page of a new instance, under <base>: see LANDINGS), and the next page must open
+signed in.
 Exit status 0 when both hold; a JSON report on standard output either way.
 """
 
@@ -46,6 +47,12 @@ from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from urllib.parse import urlencode, urlsplit
 
+# Where the first administrator lands after the form. Image 0.7.0 sends them to the instance's
+# overview; from 1.0.0-beta.1 on, the app starts them on the first step of a new home
+# (/h/start/, ADR 0103 of the app). Both are accepted while the module is pinned on a 0.x
+# image and the betas are followed. Remove "/instance/" when the module's image is 1.0.0 or
+# later (the whole range then lands on /h/start/).
+LANDINGS = ("/h/start/", "/instance/")
 PASSWORD = "correct horse battery staple 9"  # noqa: S105 (a test instance)
 
 
@@ -305,14 +312,14 @@ def main() -> int:
         "referer": origin.get("Referer", ""),
         "location": location,
     }
-    overview = f"{args.base}/instance/"
-    if status != 302 or urlsplit(location).path != overview:
+    landings = {f"{args.base}{path}" for path in LANDINGS}
+    landing = urlsplit(location).path
+    if status != 302 or landing not in landings:
         ok = False
     else:
-        status, _, body = browser.request(
-            "GET", overview, {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": browser.dest}
-        )
-        report["overview"] = {"status": status}
+        navigate = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": browser.dest}
+        status, _, body = browser.request("GET", landing, navigate)
+        report["landing"] = {"path": landing, "status": status}
         ok = ok and status == 200
     report["result"] = "PASS" if ok else "FAIL"
     print(json.dumps(report, indent=1))
