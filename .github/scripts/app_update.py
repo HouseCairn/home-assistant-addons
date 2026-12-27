@@ -1,13 +1,15 @@
-"""Keep the Housecairn app on the latest release of Housecairn (docs/decisions.md, D13).
+"""Keep the Housecairn app on the newest Housecairn release or beta (docs/decisions.md, D13).
 
 Run by .github/workflows/app-update.yaml, and by the tests (tests/test_app_update.py).
 Standard library only.
 
-  app_update.py check [--release-json FILE]
-      Compare the latest published release of HouseCairn/housecairn (public API)
-      with the tag in housecairn/Dockerfile. Prints a JSON object and,
-      under GitHub Actions, writes the same keys to $GITHUB_OUTPUT. `--release-json`
-      reads the release from a file instead of the API (tests, dry runs).
+  app_update.py check [--releases-json FILE]
+      Compare the newest published release of HouseCairn/housecairn (public API),
+      a final release vX.Y.Z or a beta pre-release vX.Y.Z-beta.N, in SemVer order
+      (drafts and other pre-releases are left out), with the tag in
+      housecairn/Dockerfile. Prints a JSON object and, under GitHub Actions,
+      writes the same keys to $GITHUB_OUTPUT. `--releases-json` reads the list of
+      releases from a file instead of the API (tests, dry runs).
   app_update.py image-state <version> [--published-at TIME] [--runs-json FILE]
       Whether HouseCairn's image workflow has published the image of the tag
       v<version>: `ready` when its last run on that tag succeeded, `pending` while
@@ -21,7 +23,8 @@ Standard library only.
       linux/amd64 and linux/arm64. Prints the digest.
   app_update.py consistent
       Check that `version` in housecairn/config.yaml is the tag of the FROM line of
-      housecairn/Dockerfile, or that tag followed by a fourth number (D4).
+      housecairn/Dockerfile or, on a final release only, that tag followed by a
+      fourth number (D4).
   app_update.py apply <version> <digest> <release url> [<release date>]
       Change, together (D4), the tag and digest in housecairn/Dockerfile, `version`
       in housecairn/config.yaml (back to the plain tag, whatever fourth number it
@@ -71,7 +74,9 @@ IMAGE = "ghcr.io/housecairn/housecairn"
 REGISTRY = "ghcr.io"
 IMAGE_PATH = "housecairn/housecairn"
 API = "https://api.github.com/"
-LATEST_RELEASE = f"{API}repos/{APP_REPOSITORY}/releases/latest"
+# Newest first, by creation date: the highest version is on this page. Not
+# `releases/latest`, which never returns a pre-release.
+RELEASES = f"{API}repos/{APP_REPOSITORY}/releases?per_page=100"
 IMAGE_WORKFLOW = "image.yml"
 IMAGE_RUNS = f"{API}repos/{APP_REPOSITORY}/actions/workflows/{IMAGE_WORKFLOW}/runs"
 RELEASE_DATE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z$")
@@ -84,10 +89,15 @@ INDEX_TYPES = (
 )
 TIMEOUT = 30
 
-VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+# The versions the app follows: those of the `beta` image tag of HouseCairn
+# (its scripts/image_tags.py), a final release X.Y.Z or a beta pre-release
+# X.Y.Z-beta.N. The image tag is the version itself, never the moving `beta`.
+_NUMBER = r"(?:0|[1-9]\d*)"
+VERSION = re.compile(rf"^({_NUMBER})\.({_NUMBER})\.({_NUMBER})(?:-beta\.({_NUMBER}))?$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 FROM_LINE = re.compile(
-    r"^FROM ghcr\.io/housecairn/housecairn:(?P<version>\d+\.\d+\.\d+)@(?P<digest>sha256:[0-9a-f]{64})$",
+    rf"^FROM ghcr\.io/housecairn/housecairn:(?P<version>{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-beta\.{_NUMBER})?)"
+    r"@(?P<digest>sha256:[0-9a-f]{64})$",
     re.MULTILINE,
 )
 CONFIG_VERSION = re.compile(r'^version: "(?P<version>[^"]*)"$', re.MULTILINE)
@@ -100,16 +110,32 @@ class UpdateError(Exception):
     """Something that must stop the update; the message says what."""
 
 
-def parse_version(text: str) -> tuple[int, int, int]:
+def parse_version(text: str) -> tuple[int, int, int, int, int]:
+    """The order of a version, SemVer's: 1.0.0-beta.2 < 1.0.0-beta.10 < 1.0.0 < 1.0.1-beta.1."""
     match = VERSION.fullmatch(text)
     if not match:
-        raise UpdateError(f"{text!r} is not a version X.Y.Z")
-    major, minor, patch = (int(part) for part in match.groups())
-    return major, minor, patch
+        raise UpdateError(f"{text!r} is not a version X.Y.Z or X.Y.Z-beta.N")
+    major, minor, patch = (int(part) for part in match.groups()[:3])
+    beta = match.group(4)
+    # A final release comes after every pre-release of the same X.Y.Z.
+    return (major, minor, patch, 0, int(beta)) if beta is not None else (major, minor, patch, 1, 0)
+
+
+def is_prerelease(version: str) -> bool:
+    return parse_version(version)[3] == 0
 
 
 def module_version_matches(module_version: str, tag: str) -> bool:
-    """D4: the app's version is the image tag, or the tag and a fourth number (1, 2...)."""
+    """D4: the app's version is the image tag, or the tag and a fourth number (1, 2...).
+
+    No fourth number after a pre-release tag: AwesomeVersion, with which the
+    Supervisor and Home Assistant's update entity compare versions, orders
+    1.0.0-beta.2.1 neither after 1.0.0-beta.2 nor before 1.0.0-beta.3 (D4).
+    """
+    if module_version == tag:
+        return True
+    if VERSION.fullmatch(tag) and is_prerelease(tag):
+        return False
     match = MODULE_VERSION.fullmatch(module_version)
     return bool(match) and match.group("tag") == tag
 
@@ -121,6 +147,11 @@ def consistent(dockerfile: Path = DOCKERFILE, config: Path = CONFIG) -> str:
     if len(found) != 1:
         raise UpdateError(f'{config}: expected one line version: "X.Y.Z"')
     if not module_version_matches(found[0], tag):
+        if is_prerelease(tag):
+            raise UpdateError(
+                f"version {found[0]!r} of {config.name} is not the image tag {tag}: a pre-release "
+                "takes no fourth number (docs/decisions.md, D4)"
+            )
         raise UpdateError(
             f"version {found[0]!r} of {config.name} is neither the image tag {tag} "
             f"nor {tag}.<n> (docs/decisions.md, D4)"
@@ -132,7 +163,7 @@ def current(dockerfile: Path = DOCKERFILE) -> tuple[str, str]:
     """The version and digest the Dockerfile is built from."""
     matches = FROM_LINE.findall(dockerfile.read_text(encoding="utf-8"))
     if len(matches) != 1:
-        raise UpdateError(f"{dockerfile}: expected one FROM {IMAGE}:X.Y.Z@sha256:<digest> line")
+        raise UpdateError(f"{dockerfile}: expected one FROM {IMAGE}:<X.Y.Z[-beta.N]>@sha256:<digest> line")
     version, digest = matches[0]
     return version, digest
 
@@ -195,23 +226,40 @@ def schedule_state(repository: str, workflow_json: Path | None = None) -> str:
     return state
 
 
-def latest_release(release_json: Path | None = None) -> dict[str, str]:
-    """The latest published release: its version and the address of its notes.
+def followed(release: dict[str, Any]) -> bool:
+    """Whether the app follows this release: published, vX.Y.Z or vX.Y.Z-beta.N.
 
-    `releases/latest` never returns a draft or a pre-release.
+    Drafts are left out (the API lists them only to those who can push there;
+    checked anyway), and so are other pre-releases (`-rc.N`, `-alpha.N`), which
+    HouseCairn's `beta` image tag does not follow either, and a release whose
+    pre-release flag says otherwise than its tag: the app moves only to what
+    both call a final release or a beta.
     """
-    if release_json is not None:
-        release = json.loads(release_json.read_text(encoding="utf-8"))
-    else:
-        body, _ = _get(LATEST_RELEASE, {"Accept": "application/vnd.github+json"})
-        release = json.loads(body)
     tag = str(release.get("tag_name", ""))
-    if release.get("draft") or release.get("prerelease"):
-        raise UpdateError(f"release {tag} is a draft or a pre-release")
-    if not tag.startswith("v"):
-        raise UpdateError(f"release tag {tag!r} is not vX.Y.Z")
+    if release.get("draft") or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+        return False
+    return bool(release.get("prerelease")) == is_prerelease(tag[1:])
+
+
+def newest_release(releases_json: Path | None = None) -> dict[str, str]:
+    """The newest release the app follows, in SemVer order: its version and notes.
+
+    Not GitHub's `releases/latest`, which never returns a pre-release: the app
+    follows HouseCairn's betas too (D13).
+    """
+    if releases_json is not None:
+        releases = json.loads(releases_json.read_text(encoding="utf-8"))
+    else:
+        body, _ = _get(RELEASES, {"Accept": "application/vnd.github+json"})
+        releases = json.loads(body)
+    if not isinstance(releases, list):
+        raise UpdateError("the list of releases is not a list")
+    found = [release for release in releases if isinstance(release, dict) and followed(release)]
+    if not found:
+        raise UpdateError(f"no published release vX.Y.Z or vX.Y.Z-beta.N of {APP_REPOSITORY}")
+    release = max(found, key=lambda release: parse_version(str(release["tag_name"])[1:]))
+    tag = str(release["tag_name"])
     version = tag[1:]
-    parse_version(version)
     url = str(release.get("html_url", ""))
     expected = f"https://github.com/{APP_REPOSITORY}/releases/tag/{tag}"
     if url != expected:
@@ -228,14 +276,15 @@ def latest_release(release_json: Path | None = None) -> dict[str, str]:
     }
 
 
-def check(release_json: Path | None = None, dockerfile: Path = DOCKERFILE) -> dict[str, str]:
+def check(releases_json: Path | None = None, dockerfile: Path = DOCKERFILE) -> dict[str, str]:
     version, digest = current(dockerfile)
-    release = latest_release(release_json)
+    release = newest_release(releases_json)
     newer = parse_version(release["version"]) > parse_version(version)
     return {
         "current": version,
         "current_digest": digest,
         "latest": release["version"],
+        "prerelease": "true" if is_prerelease(release["version"]) else "false",
         "tag": release["tag"],
         "release_url": release["url"],
         "released": release["released"],
@@ -359,8 +408,9 @@ def verify(version: str, digest: str) -> None:
 
 
 def changelog_entry(version: str, url: str) -> str:
+    kind = "a beta pre-release" if is_prerelease(version) else "a release"
     return (
-        f"Built from `{IMAGE}:{version}`, a release of HouseCairn. Read\n"
+        f"Built from `{IMAGE}:{version}`, {kind} of HouseCairn. Read\n"
         f"its [release notes]({url})\n"
         "before updating, and make a backup that includes the app, as for every update.\n"
     )
@@ -413,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p_check = sub.add_parser("check")
-    p_check.add_argument("--release-json", type=Path)
+    p_check.add_argument("--releases-json", type=Path)
     p_resolve = sub.add_parser("resolve")
     p_resolve.add_argument("version")
     p_verify = sub.add_parser("verify")
@@ -435,13 +485,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
-            result = check(args.release_json)
+            result = check(args.releases_json)
             print(json.dumps(result, indent=1))
             # For the log; stdout stays the JSON object, which the dry run parses.
             if result["newer"] == "true":
                 line = f"Housecairn {result['latest']} is newer than the app's {result['current']}."
             else:
-                line = f"Already up to date: the app is on {result['current']}, the latest release is {result['latest']}."
+                line = (
+                    f"Already up to date: the app is on {result['current']}, "
+                    f"the newest release or beta is {result['latest']}."
+                )
             print(line, file=sys.stderr)
             _output(result)
         elif args.command == "image-state":

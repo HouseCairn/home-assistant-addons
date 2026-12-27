@@ -1,7 +1,9 @@
-# A pull request that moves the app to the latest Housecairn release (D13).
+# A pull request that moves the app to the newest Housecairn release or beta (D13).
 #
-# Every hour, and on demand: compare the latest published release of
-# HouseCairn/housecairn (public API) with the tag in housecairn/Dockerfile. When
+# Every hour, and on demand: compare the newest published release of
+# HouseCairn/housecairn, a final release vX.Y.Z or a beta pre-release
+# vX.Y.Z-beta.N in SemVer order (public API, drafts and other pre-releases left
+# out), with the tag in housecairn/Dockerfile. When
 # it is newer and HouseCairn's image workflow has published its image (the
 # release comes first: until then the run waits, green), resolve the digest of
 # its multi-architecture index on ghcr.io, verify the signed build provenance of
@@ -55,7 +57,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare the latest release with the Dockerfile
+      - name: Compare the newest release or beta with the Dockerfile
         id: check
         env:
           # Any token: the release is public; this one only lifts the anonymous
@@ -95,7 +97,7 @@ jobs:
           DIGEST: ${{ steps.resolve.outputs.digest }}
         run: |
           if [ "$NEWER" != true ]; then
-            line="Already up to date: the app is on Housecairn $CURRENT, the latest release ($LATEST)."
+            line="Already up to date: the app is on Housecairn $CURRENT, the newest release or beta ($LATEST)."
           elif [ "$STATE" != ready ]; then
             line="Housecairn $LATEST is out, its image is not published yet: the next run will look again."
           else

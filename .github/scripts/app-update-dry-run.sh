@@ -6,9 +6,9 @@
 # 0. The scheduled run of app-update.yaml: red when GitHub has disabled it (60
 #    days without activity on a public repository), so that it does not stop in
 #    silence. Needs GITHUB_REPOSITORY, skipped without.
-# 1. The real app against the latest Housecairn release: prints whether it is
-#    up to date, and that its version is the image tag, or the tag and a fourth
-#    number (D4).
+# 1. The real app against the newest Housecairn release or beta: prints whether
+#    it is up to date, and that its version is the image tag, or the tag and a
+#    fourth number on a final release (D4).
 # 2. A newer release, simulated: a copy of the repository moved back to
 #    Housecairn 0.3.0, then the same steps as the workflow (check, image
 #    published, resolve the multi-architecture digest, verify its signed
@@ -25,7 +25,7 @@ if [ -n "${GITHUB_REPOSITORY:-}" ]; then
   python3 "$ROOT/.github/scripts/app_update.py" schedule "$GITHUB_REPOSITORY"
 fi
 
-echo "=== The app against the latest release"
+echo "=== The app against the newest release or beta"
 python3 "$ROOT/.github/scripts/app_update.py" check
 python3 "$ROOT/.github/scripts/app_update.py" consistent
 
@@ -35,7 +35,7 @@ trap 'rm -rf "$SIM"' EXIT
 mkdir -p "$SIM/.github/scripts" "$SIM/housecairn"
 cp "$ROOT/.github/scripts/app_update.py" "$SIM/.github/scripts/"
 cp "$ROOT/housecairn/Dockerfile" "$ROOT/housecairn/config.yaml" "$ROOT/housecairn/CHANGELOG.md" "$SIM/housecairn/"
-sed -i -E "s|^(FROM ghcr\.io/housecairn/housecairn:)[0-9.]+@sha256:[0-9a-f]{64}$|\1$OLD_VERSION@$OLD_DIGEST|" \
+sed -i -E "s|^(FROM ghcr\.io/housecairn/housecairn:)[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?@sha256:[0-9a-f]{64}$|\1$OLD_VERSION@$OLD_DIGEST|" \
   "$SIM/housecairn/Dockerfile"
 sed -i -E "s|^version: \"[^\"]*\"$|version: \"$OLD_VERSION.1\"|" "$SIM/housecairn/config.yaml"
 # The changelog as it was then: its title, then the entries from $OLD_VERSION down.
