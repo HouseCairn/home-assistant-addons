@@ -7,7 +7,7 @@ name: HouseCairn
 # beta. When only the app changes on the same final release, a fourth number
 # follows it: `X.Y.Z.1`, `X.Y.Z.2`, back to the plain tag with the next image.
 # A beta takes none: Home Assistant would not see it as newer (D4).
-version: "0.7.0"
+version: "1.0.0-beta.2"
 slug: housecairn
 description: "Your home's upkeep, remembered for you: tasks by room, reminders, what to buy."
 url: https://github.com/HouseCairn/home-assistant-addons/tree/main/housecairn

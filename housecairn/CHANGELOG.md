@@ -4,6 +4,12 @@ All notable changes of the HouseCairn app. The version of the app is the tag of
 the HouseCairn image it is built from, followed by a fourth number when only the
 app changes on the same image.
 
+## 1.0.0-beta.2 - 2026-12-27
+
+Built from `ghcr.io/housecairn/housecairn:1.0.0-beta.2`, a beta pre-release of HouseCairn. Read
+its [release notes](https://github.com/HouseCairn/housecairn/releases/tag/v1.0.0-beta.2)
+before updating, and make a backup that includes the app, as for every update.
+
 ## 0.7.0 - 2026-12-12
 
 Built from `ghcr.io/housecairn/housecairn:0.7.0`, a release of HouseCairn. Read
