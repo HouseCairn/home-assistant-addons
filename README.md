@@ -2,17 +2,18 @@
 
 **Your home's upkeep, remembered for you.**
 
-HouseCairn tracks what each room and appliance needs, reminds the household when it's due, and tells you what to buy. Projects, quotes and budget too. See [what HouseCairn does](https://github.com/HouseCairn/housecairn#what-it-does).
+[HouseCairn](https://github.com/HouseCairn/housecairn) remembers the recurring
+upkeep of each room and appliance, keeps your repairs and projects with their
+quotes and contractors, and shows what your home costs you in a year. Free
+software, no telemetry, no outside account.
 
 This repository runs HouseCairn as a Home Assistant app (formerly "add-on"),
-opened from Home Assistant's sidebar: no other server to keep. For example:
+opened from Home Assistant's sidebar: no other server to keep, and its data in
+your Home Assistant backups. For Home Assistant OS or any installation with the
+Supervisor.
 
-- test the smoke detector every six months, without remembering the last time;
-- clean the ventilation filter every three months, with a warning when the
-  spare filters run low;
-- book the yearly boiler service, with the boiler's model and warranty at hand;
-- repaint the living room, with its quotes and its budget, planned, committed
-  and paid.
+**[Add it to Home Assistant](#install)** (button below) &nbsp;·&nbsp;
+**[Try the demo first](https://demo.housecairn.app)** (in a browser, public accounts)
 
 [![Lint](https://github.com/HouseCairn/home-assistant-addons/actions/workflows/lint.yaml/badge.svg?branch=main)](https://github.com/HouseCairn/home-assistant-addons/actions/workflows/lint.yaml?query=branch%3Amain)
 [![Release](https://img.shields.io/github/v/release/HouseCairn/home-assistant-addons)](https://github.com/HouseCairn/home-assistant-addons/releases)
@@ -90,11 +91,11 @@ Each is explained in [DOCS.md](housecairn/DOCS.md#limits):
 
 ## Project status
 
-**Beta.** The app follows HouseCairn's beta pre-releases as well as its final
-releases. The app's version is the version of the HouseCairn image it is built
-from (`1.0.0-beta.2`, `1.0.0`), plus a fourth number when only the app changes
-on a final release. Updates may change
-behaviour: read the [changelog](housecairn/CHANGELOG.md) and make a backup
+**Beta: 1.0.0-beta.2**, built from the HouseCairn image of the same version.
+The app follows HouseCairn's beta pre-releases as well as its final releases.
+The app's version is the version of the HouseCairn image it is built from
+(`1.0.0-beta.2`, `1.0.0`), plus a fourth number when only the app changes on a
+final release. Updates may change behaviour: read the [changelog](housecairn/CHANGELOG.md) and make a backup
 first.
 
 ## Privacy and security
@@ -126,11 +127,11 @@ request states which AI tool and model were used.
 - [home-assistant-addons](https://github.com/HouseCairn/home-assistant-addons): HouseCairn as a Home Assistant app (add-on) (this repository).
 - [home-assistant-housecairn](https://github.com/HouseCairn/home-assistant-housecairn): the Home Assistant integration (HACS).
 - [housecairn-mobile](https://github.com/HouseCairn/housecairn-mobile): the phone app for iOS and Android, iPhone beta on TestFlight, not on the stores yet.
+- [housecairn-relay](https://github.com/HouseCairn/housecairn-relay): the relay for the end-to-end encrypted household sync of the phone app, in development.
 - [website](https://github.com/HouseCairn/website): the site <https://housecairn.app>.
 
 Website: <https://housecairn.app>. Documentation, in English and French:
 <https://docs.housecairn.app>.
-
 
 ## License
 
